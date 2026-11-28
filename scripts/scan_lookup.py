@@ -7,17 +7,43 @@ space_label, bin_label, position and isbn. The isbn cell holds what was scanned
 or typed in Notepad++: an ISBN-13, an ISBN-10, a short text to recognise a book
 without a barcode, or nothing.
 
-This file holds the pure helpers that read a scan sheet, classify its isbn
-cells, and turn an ISBNdb record into book details. They use no network and
-are tested in tests/test_scan_lookup.py.
+The script looks up every valid ISBN on ISBNdb (bulk calls of up to 100) and
+writes, next to each other in data/output/:
+
+  <name>_lookup.xlsx      -- the lookup sheet: one row per scan row, with the
+                             snapshot columns, so it can be imported as it is
+  <name>_cover_urls.txt   -- the cover URLs, one per line, for cover_download.py
+
+It also writes the synopsis of every looked-up ISBN to data/synopses/<isbn13>.txt
+(UTF-8 with BOM; an empty file means "looked up, nothing found"), unless that
+file already exists.
+
+The state of each row is in its status fields; see lookup_row() for the cases.
+
+A failed ISBNdb call (network, VPN, quota) stops the run with exit code 1
+before anything is written.
+
+API key is read from the environment variable ISBNDB_API_KEY,
+or from a .env file in the current working directory.
+
+Usage:
+    python scripts/scan_lookup.py -i data/input/rack_15.xlsx
 """
 
+import argparse
+import os
+import sys
+import time
+from collections import Counter
 from pathlib import Path
 
+import requests
+from dotenv import load_dotenv
 from openpyxl import load_workbook
 
-from haddolib.common import as_text, is_valid_isbn10, is_valid_isbn13, isbn10_to_isbn13
-from haddolib.isbndb_utils import dimension_values
+from haddolib.common import as_text, is_valid_isbn10, is_valid_isbn13, isbn10_to_isbn13, write_xlsx
+from haddolib.isbndb_utils import BATCH_SIZE, dimension_values, fetch_by_isbn13
+from haddolib.snapshot_core import SNAPSHOT_FIELDS
 
 # --- Constants ---
 
@@ -34,6 +60,10 @@ KIND_VALID = "valid"        # a valid ISBN-13 or ISBN-10, returned as ISBN-13
 # contain "/" but never a comma.
 AUTHORS_SEPARATOR = " / "
 DEWEY_SEPARATOR = ", "
+
+OUTPUT_DIR = Path("data/output")
+SYNOPSES_DIR = Path("data/synopses")
+BATCH_DELAY_S = 1.1    # Basic plan: 1 call per second; slight margin
 
 
 # --- Reading the scan sheet ---
@@ -190,3 +220,161 @@ def book_fields(record: dict) -> dict:
         "dewey_decimal":  _joined(record.get("dewey_decimal"), DEWEY_SEPARATOR),
         "isbn10":         as_text(record.get("isbn10")),
     }
+
+
+# --- One lookup sheet row ---
+
+def lookup_row(scan_row: dict, records: dict[str, dict]) -> dict:
+    """
+    Turn one scan row into one lookup sheet row with the SNAPSHOT_FIELDS columns.
+
+    records is ISBNdb's answer, {isbn13: record}, as fetch_by_isbn13() returns it.
+    The location columns are copied in every case. The cases:
+
+      isbn empty            -> book_status no_isbn
+      isbn is a note        -> book_status no_isbn, the note in book_note
+      isbn invalid          -> book_status check_isbn, the value as scanned in isbn13
+      valid, not on ISBNdb  -> book_status not_in_isbndb
+      on ISBNdb, cover      -> book_status ready, book details, revision isbndb /
+                               bulk import, cover URL / isbndb / unreviewed
+      on ISBNdb, no cover   -> book_status needs_cover, book details, revision
+                               isbndb / bulk import, no cover
+
+    The cover URL is ISBNdb's "image" only. "image_original" carries a key that
+    expires, so it is no use as a lasting cover_ref.
+    """
+    row: dict = {name: None for name in SNAPSHOT_FIELDS}
+    for name in ("room", "space_label", "bin_label", "position"):
+        row[name] = scan_row[name]
+
+    kind, value = classify_isbn(scan_row["isbn"])
+    if kind == KIND_EMPTY:
+        row["book_status"] = "no_isbn"
+        return row
+    if kind == KIND_TEXT:
+        row["book_status"] = "no_isbn"
+        row["book_note"] = value
+        return row
+
+    row["isbn13"] = value
+    if kind == KIND_INVALID:
+        row["book_status"] = "check_isbn"
+        return row
+
+    record = records.get(value)
+    if record is None:
+        row["book_status"] = "not_in_isbndb"
+        return row
+
+    row.update(book_fields(record))
+    row["revision_source"] = "isbndb"
+    row["revision_comment"] = "bulk import"
+    cover_url = as_text(record.get("image"))
+    if cover_url is None:
+        row["book_status"] = "needs_cover"
+        return row
+    row["book_status"] = "ready"
+    row["cover_ref"] = cover_url
+    row["cover_source"] = "isbndb"
+    row["cover_status"] = "unreviewed"
+    return row
+
+
+# --- Network and files ---
+
+def fetch_all(isbn13s: list[str], api_key: str) -> dict[str, dict]:
+    """
+    Fetch ISBNdb records for all isbn13s, BATCH_SIZE per call, one call per
+    BATCH_DELAY_S. A failed call raises (see fetch_by_isbn13()).
+    """
+    records: dict[str, dict] = {}
+    batches = [isbn13s[i:i + BATCH_SIZE] for i in range(0, len(isbn13s), BATCH_SIZE)]
+    for n, batch in enumerate(batches, start=1):
+        print(f"[INFO] ISBNdb call {n}/{len(batches)} ({len(batch)} ISBNs) ...", file=sys.stderr)
+        records.update(fetch_by_isbn13(batch, api_key))
+        if n < len(batches):
+            time.sleep(BATCH_DELAY_S)
+    return records
+
+
+def write_synopses(isbn13s: list[str], records: dict[str, dict], synopses_dir: Path) -> int:
+    """
+    Write <isbn13>.txt for every looked-up ISBN whose file does not exist yet:
+    the synopsis as UTF-8 with BOM, or an empty file if there is none.
+    Returns the number of files written.
+    """
+    synopses_dir.mkdir(parents=True, exist_ok=True)
+    written = 0
+    for isbn13 in isbn13s:
+        path = synopses_dir / f"{isbn13}.txt"
+        if path.exists():
+            continue
+        text = (records.get(isbn13) or {}).get("synopsis") or ""
+        if text:
+            path.write_text(text, encoding="utf-8-sig")
+        else:
+            path.write_bytes(b"")
+        written += 1
+    return written
+
+
+# --- Main ---
+
+def main() -> None:
+    load_dotenv()
+
+    parser = argparse.ArgumentParser(description="Turn a scan sheet into a lookup sheet via ISBNdb.")
+    parser.add_argument("-i", "--input", metavar="FILE", type=Path, required=True,
+                        help="Scan sheet xlsx (columns room, space_label, bin_label, position, isbn)")
+    parser.add_argument("--output-dir", metavar="DIR", type=Path, default=OUTPUT_DIR,
+                        help=f"Directory for the lookup sheet and the cover URL list (default: {OUTPUT_DIR})")
+    parser.add_argument("--synopses-dir", metavar="DIR", type=Path, default=SYNOPSES_DIR,
+                        help=f"Directory for the <isbn13>.txt synopsis files (default: {SYNOPSES_DIR})")
+    args = parser.parse_args()
+
+    api_key = os.environ.get("ISBNDB_API_KEY")
+    if not api_key:
+        print("[ERROR] ISBNDB_API_KEY not set. Add it to .env or the environment.", file=sys.stderr)
+        sys.exit(1)
+
+    try:
+        scan_rows = read_scan_sheet(args.input)
+    except (FileNotFoundError, ValueError) as e:
+        print(f"[ERROR] {e}", file=sys.stderr)
+        sys.exit(1)
+    print(f"[INFO] {len(scan_rows)} row(s) in {args.input}", file=sys.stderr)
+
+    # Valid ISBNs, in sheet order, each once.
+    isbn13s = list(dict.fromkeys(
+        value for kind, value in (classify_isbn(r["isbn"]) for r in scan_rows) if kind == KIND_VALID
+    ))
+
+    try:
+        records = fetch_all(isbn13s, api_key) if isbn13s else {}
+    except requests.RequestException as e:
+        print(f"[ERROR] ISBNdb call failed: {e}", file=sys.stderr)
+        print("[ERROR] Stopped. Nothing was written; run again.", file=sys.stderr)
+        sys.exit(1)
+
+    rows = [lookup_row(r, records) for r in scan_rows]
+
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    stem = args.input.stem
+    lookup_path = args.output_dir / f"{stem}_lookup.xlsx"
+    write_xlsx(rows, lookup_path, SNAPSHOT_FIELDS)
+
+    cover_urls = list(dict.fromkeys(r["cover_ref"] for r in rows if r["cover_ref"]))
+    cover_urls_path = args.output_dir / f"{stem}_cover_urls.txt"
+    cover_urls_path.write_text("".join(f"{url}\n" for url in cover_urls), encoding="utf-8")
+
+    synopses = write_synopses(isbn13s, records, args.synopses_dir)
+
+    print(f"[INFO] Lookup sheet:   {lookup_path}", file=sys.stderr)
+    print(f"[INFO] Cover URL list: {cover_urls_path} ({len(cover_urls)} URLs)", file=sys.stderr)
+    print(f"[INFO] Synopses:       {synopses} new file(s) in {args.synopses_dir}", file=sys.stderr)
+    for status, count in Counter(r["book_status"] for r in rows).most_common():
+        print(f"[INFO]   {status:15} {count}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()

@@ -38,7 +38,7 @@ SETUP_STAMP   = $(VENV_DIR)/.setup_stamp
 .PHONY: patch commit-hash
 .PHONY: clean help
 .PHONY: showtree gentree filesdump filesdump-detailed
-.PHONY: bootstrap backup snapshot isbndb-lookup isbndb-search isbndb-query photo-analysis pdf-lst-to-queries isbndb-synopsis isbndb-synopsis-isbn13
+.PHONY: bootstrap backup snapshot isbndb-lookup isbndb-search isbndb-query photo-analysis pdf-lst-to-queries isbndb-synopsis isbndb-synopsis-isbn13 scan-lookup
 
 all: setup
 
@@ -96,6 +96,9 @@ isbndb-synopsis: $(SETUP_STAMP) ## Fetch synopses for pdf-annotations PDFs (ARGS
 
 isbndb-synopsis-isbn13: $(SETUP_STAMP) ## Fetch synopses of all ISBNdb books in the newest snapshot (ARGS: -i FILE, --force)
 	$(RUN) scripts/isbndb_synopsis_isbn13.py $(ARGS)
+
+scan-lookup: $(SETUP_STAMP) ## Scan sheet -> lookup sheet via ISBNdb (ARGS="-i data/input/<name>.xlsx")
+	$(RUN) scripts/scan_lookup.py $(ARGS)
 
 # --- Utilities ---
 

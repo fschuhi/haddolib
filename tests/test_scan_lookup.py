@@ -139,3 +139,80 @@ def test_book_fields_authors_with_commas_joined_with_slash() -> None:
 def test_book_fields_dewey_with_slashes_joined_with_comma() -> None:
     record = {"dewey_decimal": ["813/.54", "813.54"]}
     assert script.book_fields(record)["dewey_decimal"] == "813/.54, 813.54"
+
+
+# ---------------------------------------------------------------------------
+# main(): the whole run, with a fake ISBNdb
+# ---------------------------------------------------------------------------
+
+def _run_main(tmp_path, monkeypatch, fake_fetch) -> Path:
+    """Write a scan sheet with one row per case, run main() with fake_fetch as ISBNdb."""
+    wb = Workbook()
+    for row in [
+        ["room", "space_label", "bin_label", "position", "isbn"],
+        ["Magazin", "rack 15", "box 01", 1, "9783791311067"],       # on ISBNdb, cover
+        ["Magazin", "rack 15", "box 01", 2, "0306406152"],          # on ISBNdb, no cover (ISBN-10)
+        ["Magazin", "rack 15", "box 01", 3, "9783446195134"],       # valid, not on ISBNdb
+        ["Magazin", "rack 15", "box 01", 4, "978-3-446-19513-5"],   # invalid
+        ["Magazin", "rack 15", "box 01", 5, "Goethe blue linen"],   # note
+        ["Magazin", "rack 15", "box 01", 6, None],                  # empty
+    ]:
+        wb.active.append(row)
+    scan_path = tmp_path / "rack_15.xlsx"
+    wb.save(scan_path)
+
+    monkeypatch.chdir(tmp_path)    # no real .env
+    monkeypatch.setenv("ISBNDB_API_KEY", "fake")
+    monkeypatch.setattr(script, "fetch_by_isbn13", fake_fetch)
+    monkeypatch.setattr("sys.argv", ["scan_lookup.py", "-i", str(scan_path),
+                                     "--output-dir", str(tmp_path / "output"),
+                                     "--synopses-dir", str(tmp_path / "synopses")])
+    script.main()
+    return tmp_path
+
+
+def test_main_writes_lookup_sheet_cover_urls_and_synopses(tmp_path, monkeypatch) -> None:
+    def fake_fetch(isbn13s: list[str], api_key: str) -> dict[str, dict]:
+        assert isbn13s == ["9783791311067", "9780306406157", "9783446195134"]
+        return {
+            "9783791311067": {**_KUNSTSAMMLUNG, "synopsis": "Eine Sammlung."},
+            "9780306406157": {"title": "No cover here", "isbn10": "0306406152"},
+        }
+
+    out = _run_main(tmp_path, monkeypatch, fake_fetch)
+
+    from openpyxl import load_workbook
+    sheet = list(load_workbook(out / "output" / "rack_15_lookup.xlsx").active.values)
+    header, rows = list(sheet[0]), [dict(zip(sheet[0], r)) for r in sheet[1:]]
+    assert header == SNAPSHOT_FIELDS
+
+    columns = ["position", "isbn13", "book_status", "book_note", "revision_source", "cover_ref", "cover_status"]
+    assert [tuple(r[c] for c in columns) for r in rows] == [
+        (1, "9783791311067", "ready", None, "isbndb", _KUNSTSAMMLUNG["image"], "unreviewed"),
+        (2, "9780306406157", "needs_cover", None, "isbndb", None, None),
+        (3, "9783446195134", "not_in_isbndb", None, None, None, None),
+        (4, "978-3-446-19513-5", "check_isbn", None, None, None, None),
+        (5, None, "no_isbn", "Goethe blue linen", None, None, None),
+        (6, None, "no_isbn", None, None, None, None),
+    ]
+    assert all(r["room"] == "Magazin" and r["bin_label"] == "box 01" for r in rows)
+
+    assert (out / "output" / "rack_15_cover_urls.txt").read_text() == _KUNSTSAMMLUNG["image"] + "\n"
+
+    synopses = out / "synopses"
+    assert (synopses / "9783791311067.txt").read_text(encoding="utf-8-sig") == "Eine Sammlung."
+    assert (synopses / "9780306406157.txt").read_bytes() == b""
+    assert (synopses / "9783446195134.txt").read_bytes() == b""
+
+
+def test_main_failed_isbndb_call_writes_nothing(tmp_path, monkeypatch) -> None:
+    import requests
+
+    def failing_fetch(isbn13s: list[str], api_key: str) -> dict[str, dict]:
+        raise requests.ConnectionError("VPN down")
+
+    with pytest.raises(SystemExit) as exit_info:
+        _run_main(tmp_path, monkeypatch, failing_fetch)
+    assert exit_info.value.code == 1
+    assert not (tmp_path / "output").exists()
+    assert not (tmp_path / "synopses").exists()

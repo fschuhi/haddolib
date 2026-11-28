@@ -1,7 +1,7 @@
 """
 tests/test_isbndb_utils.py -- Tests for the ISBNdb selection helpers
-(extract_year, select_best_matching_year) and the bulk-response helper
-(records_by_isbn13) in isbndb_utils.py. fetch_by_isbn13() does the network
+(extract_year, select_best_matching_year), the bulk-response helper
+(records_by_isbn13) and the unit conversion (dimension_values) in isbndb_utils.py. fetch_by_isbn13() does the network
 call and is tested manually.
 
 extract_dimensions() and extract_record() are not yet covered here -- this
@@ -16,6 +16,7 @@ same book, 21 years apart, neither with a placeholder cover.
 import pytest
 
 from haddolib.isbndb_utils import (
+    dimension_values,
     extract_year,
     records_by_isbn13,
     select_best_matching_year,
@@ -119,3 +120,22 @@ def test_records_by_isbn13_without_data_is_empty() -> None:
     # ISBNdb answers a request for unknown books without a 'data' list.
     assert records_by_isbn13({}) == {}
     assert records_by_isbn13({"requested": 1, "data": []}) == {}
+
+
+# ---------------------------------------------------------------------------
+# dimension_values()
+# ---------------------------------------------------------------------------
+
+def test_dimension_values_converts_inches_and_pounds() -> None:
+    structured = {
+        "height": {"value": 7.4803, "unit": "Inches"},
+        "length": {"value": 4.92125, "unit": "inches"},
+        "width": {"value": 0.51181, "unit": "Inches"},
+        "weight": {"value": 2.7337320488, "unit": "Pounds"},
+    }
+    assert dimension_values(structured) == (19.0, 12.5, 1.3, 1.24)
+
+
+def test_dimension_values_missing_or_unknown_is_none() -> None:
+    structured = {"height": {"value": 3, "unit": "furlong"}}
+    assert dimension_values(structured) == (None, None, None, None)

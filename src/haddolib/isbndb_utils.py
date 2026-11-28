@@ -23,52 +23,74 @@ _MM_TO_CM = 0.1
 _G_TO_KG = 0.001
 
 
-def extract_dimensions(structured: dict) -> tuple[str, str, str, str]:
+def dimension_values(structured: dict) -> tuple[float | None, float | None, float | None, float | None]:
     """
-    Extract height_cm, length_cm, width_cm, weight_kg from a dimensions_structured dict.
+    Compute height_cm, length_cm, width_cm, weight_kg from a dimensions_structured dict.
 
     Supports inches, cm, mm for lengths; pounds, kg, g/gram/grams for weight.
-    All numeric output uses German decimal comma (via fmt_decimal).
-    Returns empty strings for absent or unrecognised units (warns to stderr).
+    Returns numbers, for writing into xlsx cells: lengths rounded to 2 decimals,
+    weight to 4. Returns None for absent or unrecognised units (warns to stderr).
     """
 
-    def convert_length(entry: dict) -> str:
+    def convert_length(entry: dict) -> float | None:
         if not entry:
-            return ""
+            return None
         value = entry.get("value")
         unit = entry.get("unit", "").lower().strip()
         if value is None:
-            return ""
+            return None
         if unit == "inches":
-            return fmt_decimal(value * _INCHES_TO_CM)
+            return round(value * _INCHES_TO_CM, 2)
         if unit in ("cm", "centimeters", "centimetres"):
-            return fmt_decimal(float(value))
+            return round(float(value), 2)
         if unit == "mm":
-            return fmt_decimal(value * _MM_TO_CM)
+            return round(value * _MM_TO_CM, 2)
         print(f"[WARN] Unrecognised length unit: {unit!r} -- leaving blank", file=sys.stderr)
-        return ""
+        return None
 
-    def convert_weight(entry: dict) -> str:
+    def convert_weight(entry: dict) -> float | None:
         if not entry:
-            return ""
+            return None
         value = entry.get("value")
         unit = entry.get("unit", "").lower().strip()
         if value is None:
-            return ""
+            return None
         if unit == "pounds":
-            return fmt_decimal(value * _POUNDS_TO_KG, decimals=4)
+            return round(value * _POUNDS_TO_KG, 4)
         if unit in ("kg", "kilograms", "kilogram"):
-            return fmt_decimal(float(value), decimals=4)
+            return round(float(value), 4)
         if unit in ("g", "gram", "grams"):
-            return fmt_decimal(value * _G_TO_KG, decimals=4)
+            return round(value * _G_TO_KG, 4)
         print(f"[WARN] Unrecognised weight unit: {unit!r} -- leaving blank", file=sys.stderr)
-        return ""
+        return None
 
     return (
         convert_length(structured.get("height", {})),
         convert_length(structured.get("length", {})),
         convert_length(structured.get("width", {})),
         convert_weight(structured.get("weight", {})),
+    )
+
+
+def extract_dimensions(structured: dict) -> tuple[str, str, str, str]:
+    """
+    Extract height_cm, length_cm, width_cm, weight_kg from a dimensions_structured dict,
+    as text for the CSV scripts.
+
+    The numbers come from dimension_values(); this function only formats them
+    with a German decimal comma (via fmt_decimal), 2 decimals for lengths and
+    4 for weight. Returns empty strings for absent or unrecognised units.
+    """
+    height_cm, length_cm, width_cm, weight_kg = dimension_values(structured)
+
+    def text(value: float | None, decimals: int) -> str:
+        return "" if value is None else fmt_decimal(value, decimals=decimals)
+
+    return (
+        text(height_cm, 2),
+        text(length_cm, 2),
+        text(width_cm, 2),
+        text(weight_kg, 4),
     )
 
 

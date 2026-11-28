@@ -7,8 +7,9 @@ space_label, bin_label, position and isbn. The isbn cell holds what was scanned
 or typed in Notepad++: an ISBN-13, an ISBN-10, a short text to recognise a book
 without a barcode, or nothing.
 
-This file holds the pure helpers that read a scan sheet and classify its isbn
-cells. They use no network and are tested in tests/test_scan_lookup.py.
+This file holds the pure helpers that read a scan sheet, classify its isbn
+cells, and turn an ISBNdb record into book details. They use no network and
+are tested in tests/test_scan_lookup.py.
 """
 
 from pathlib import Path
@@ -16,6 +17,7 @@ from pathlib import Path
 from openpyxl import load_workbook
 
 from haddolib.common import as_text, is_valid_isbn10, is_valid_isbn13, isbn10_to_isbn13
+from haddolib.isbndb_utils import dimension_values
 
 # --- Constants ---
 
@@ -26,6 +28,12 @@ KIND_EMPTY = "empty"        # nothing in the cell
 KIND_TEXT = "text"          # a note to recognise the book, not an ISBN
 KIND_INVALID = "invalid"    # looks like an ISBN, but fails the check digit or the length
 KIND_VALID = "valid"        # a valid ISBN-13 or ISBN-10, returned as ISBN-13
+
+# Separators for ISBNdb lists that become one text cell. ISBNdb now gives
+# authors as "Last, First", so a comma cannot separate them. Dewey numbers
+# contain "/" but never a comma.
+AUTHORS_SEPARATOR = " / "
+DEWEY_SEPARATOR = ", "
 
 
 # --- Reading the scan sheet ---
@@ -119,3 +127,66 @@ def classify_isbn(value) -> tuple[str, str | None]:
     if is_valid_isbn10(compact):
         return KIND_VALID, isbn10_to_isbn13(compact)
     return KIND_INVALID, text
+
+
+# --- Book details from an ISBNdb record ---
+
+def _joined(value, separator: str) -> str | None:
+    """
+    A list becomes its non-empty entries joined with separator; a single value
+    becomes trimmed text. Nothing left -> None.
+    """
+    if isinstance(value, list):
+        entries = [text for text in (as_text(v) for v in value) if text is not None]
+        return separator.join(entries) if entries else None
+    return as_text(value)
+
+
+def _whole_number(value) -> int | None:
+    """An int, or a text of digits, becomes an int; anything else -> None."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    text = as_text(value)
+    return int(text) if text is not None and text.isdigit() else None
+
+
+def book_fields(record: dict) -> dict:
+    """
+    Return the book-detail columns of a lookup sheet row for one ISBNdb record.
+
+    Values are written into xlsx cells as they are, so their type matters:
+    numbers are numbers (pages, height_cm, length_cm, width_cm, weight_kg),
+    everything else is text, and a missing value is None (an empty cell).
+
+    - authors: joined with AUTHORS_SEPARATOR
+    - dewey_decimal: joined with DEWEY_SEPARATOR, if ISBNdb sends it at all
+    - subtitle: always None, ISBNdb has no such field
+    - edition, subjects: always None; both are to leave the database
+    - other fields ISBNdb sends (thema, genres, synopsis, ...) are not read here
+
+    isbn13 and the cover and status columns are not part of the book details;
+    the caller sets them.
+    """
+    height_cm, length_cm, width_cm, weight_kg = dimension_values(record.get("dimensions_structured") or {})
+    return {
+        "title":          as_text(record.get("title")),
+        "title_long":     as_text(record.get("title_long")),
+        "subtitle":       None,
+        "authors":        _joined(record.get("authors"), AUTHORS_SEPARATOR),
+        "publisher":      as_text(record.get("publisher")),
+        "date_published": as_text(record.get("date_published")),
+        "edition":        None,
+        "pages":          _whole_number(record.get("pages")),
+        "binding":        as_text(record.get("binding")),
+        "language":       as_text(record.get("language")),
+        "dimensions":     as_text(record.get("dimensions")),
+        "height_cm":      height_cm,
+        "length_cm":      length_cm,
+        "width_cm":       width_cm,
+        "weight_kg":      weight_kg,
+        "subjects":       None,
+        "dewey_decimal":  _joined(record.get("dewey_decimal"), DEWEY_SEPARATOR),
+        "isbn10":         as_text(record.get("isbn10")),
+    }

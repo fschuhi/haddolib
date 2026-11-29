@@ -21,9 +21,19 @@
 
 ---
 
+## Scanning -- scan sheet -> lookup sheet
+
+- ~~**Scan sheet -> lookup sheet.**~~ -- done 2026-11-28: `make scan-lookup ARGS="-i data/input/<name>.xlsx"` reads a scan sheet (`room`, `space_label`, `bin_label`, `position`, `isbn`), looks up every valid ISBN on ISBNdb in bulk calls and writes `data/output/<name>_lookup.xlsx` (the snapshot columns, imports as it is), `data/output/<name>_cover_urls.txt` and new `data/synopses/<isbn13>.txt` files. The state of each row is in its status fields only (README section 5.8). New in `isbndb_utils.py`: `dimension_values` gives the dimensions as numbers; `extract_dimensions` formats them for the CSV scripts, its output unchanged.
+- **Covers through `make scan-lookup`.** Let the target also run `cover_download.py` on the cover URL list. Until then by hand: `python scripts/cover_download.py -i data/output/<name>_cover_urls.txt -o data/covers/`.
+- **Retire `isbndb_lookup.py`.** `make scan-lookup` replaces it for scanning. Check what else still uses it (`make isbndb-lookup`, README section 6.3), then remove script and target.
+- **Rename "lookup".** The word does not sit well: the lookup sheet, `scan_lookup.py`, `make scan-lookup`, and the older `isbndb_lookup.py`. Find a better name, then rename everywhere in one step.
+- **Synopsis scripts: names and input.** `isbndb_synopsis.py` does not say that it is for `pdf-annotations`; `isbndb_synopsis_isbn13.py` silently picks the newest snapshot. `scan_lookup.py` writes synopses with its own small copy of the file rule (`write_synopses`).
+- **Spine width from `pages`.** For many new books ISBNdb no longer sends width, length or weight, often only the height. Spine width decides what fits in a box when the Magazin is reorganised. Idea: estimate it from `pages` and `binding` (paper thickness times pages, plus the cover). The books already in the database keep their widths: do not reload them from ISBNdb, that would overwrite the widths with empty values.
+
+---
+
 ## Synopses
 
-- ~~**Download the synopses of all ISBNdb books.**~~ -- done 2026-11-26: `make isbndb-synopsis-isbn13` reads the newest snapshot, takes the rows with `revision_source` = `isbndb` and an `isbn13` (2,723 books), fetches them in 28 bulk calls and writes `data/synopses/<isbn13>.txt` verbatim (UTF-8 with BOM; empty file = looked up, nothing found; README section 5.7). Result: 1,415 with a synopsis, 1,308 empty. Sampled empty files also have no synopsis on the ISBNdb website, so the gap is ISBNdb's, not ours; German books (`9783...`) are much worse than US (`9781...`) and UK (`97810...`) ones. Keyed by `isbn13`, so `stable_book_id` is not needed for synopses.
 - **Fill the gaps from other catalogues** (later; the 52% will do for Christmas). The German National Library is a candidate: one synopsis already seen has a `(via https://deposit.dnb.de/...)` source note, which is plain text in the file. Same file contract, so the app does not change.
 - **Synopses in the app (haddoapp) -- waits for the book-page fields.** haddoapp first needs its other fields on the book page; that decides where the synopsis goes (a row of the description list, as ISBNdb's own page lays it out, or a block of its own below the cover). The implementation, once that is settled:
   - `src/synopsis.js`: a pure `parseSynopsis(text) -> blocks` (paragraph with plain/bold/italic runs, or bullet list), tested with vitest.
@@ -41,6 +51,7 @@
 
 ## Pending -- import checks
 
+- **Duplicate location -- high priority.** Reject a row whose `room` / `space_label` / `bin_label` / `position` is already taken, by a book in the database or by an earlier row of the same import block. Nothing checks this today, and the schema has no unique constraint on the location. The current data has many doubtful `position` values, so first count the duplicates in the database.
 - **Remaining validators** (low priority): `invalid_isbn10`, and `isbn_pair_mismatch` (`isbn10_to_isbn13(isbn10) != isbn13`).
 - **Import block counted by column B.** The defined name of each import sheet counts its rows in column B (`room`). A row with an empty `room` shortens the block, and the last rows are silently left out. _Needs investigation_ (Excel side): count by a column that is never empty, or check the count against the sheet.
 
@@ -48,19 +59,22 @@
 
 ## Pending -- quality / cleanup
 
+- **Cut back complexity, especially in the tests.** Many tests check small details, several the same thing twice. Make a plan first, in its own conversation, then trim step by step. The dispatcher echo tests below are one part of it.
+- **Canonicalize authors (bulk).** ISBNdb now gives some authors as "Last, First" and others (most English books, some German ones) as "First Last". `scan_lookup.py` joins them with ` / `; older rows use `,` without a space. All books need one name format and one separator, by formula in Excel or by script. Other format changes seen in November 2026: `language` as `deu` instead of `de`, `date_published` as `1990-01-01` instead of `1990`.
 - **Trim dispatcher echo tests.** Some tests in `test_query_core.py` re-check, via `query(seeded_db, name, ...)`, values the direct-function tests already check. The dispatcher's own job is routing, the number of parameters, the optional room filter and the unknown-name error; keep one test per kind of call and drop the repeats. Do it as its own step.
 - **Umlaut-aware title/author search.** `lower()` and `NOCASE` handle ASCII only, so `müller` does not find `Müller`. Options: load the ICU extension, or keep a folded copy of the column. Visible for a German collection; not urgent.
 - **`as_int` truncates floats** (low priority). `as_int` turns `3.9` into `3` instead of rejecting it, and `_check_numeric_types` only catches text cells in numeric columns. Only `pages` uses `as_int`.
 - **`isbn10` text prefix.** Apply `ISBN_TEXT_PREFIX` in `extract_record` in `isbndb_utils.py`, so Excel treats ISBN-10 values as text, like `isbn13`. Affects all three ISBNdb lookup scripts.
 - **`pyxll.cfg`:** committed or machine-local? It is machine-specific.
 - **`lookup_one()` duplication.** `isbndb_search.py`, `isbndb_query.py` and `isbndb_lookup.py` each carry their own POST-with-429-retry copy of the request. `fetch_by_isbn13()` in `isbndb_utils.py` (2026-11-26) is the shared version for a bulk POST; `lookup_batch()` could use it (it would have to handle the exception, where it returns "not found" rows today) and drop its own `BATCH_SIZE`.
-- **Status vocabulary.** Write down what the `revision_source` and status values mean and which scripts set them (`isbndb`, `not_in_isbndb`, `needs_manual_edit`, `needs_further_search`, `search_done`, `missing_fixed`, ...). Explained so far by how the counts arise (2,723 ISBNdb books, 67 ISBN not found, 5 with ISBN and own cover but manual bibliographic data, 133 without ISBN or title); 43 `missing_fixed` rows are still unexplained.
-- **`COVER_PLACEHOLDER` heuristic.** _Needs investigation._ `select_best()` in `isbndb_utils.py` assumes ISBNdb marks a missing cover with one specific placeholder image. Real use suggests it doesn't do so reliably; the check may need a different signal, or a year match could always win.
+- **Status vocabulary.** Write down what the `revision_source` and status values mean and which scripts set them (`isbndb`, `not_in_isbndb`, `needs_manual_edit`, `needs_further_search`, `search_done`, `missing_fixed`, ...). Explained so far by how the counts arise (2,723 ISBNdb books, 67 ISBN not found, 5 with ISBN and own cover but manual bibliographic data, 133 without ISBN or title); 43 `missing_fixed` rows are still unexplained. The values `scan_lookup.py` sets (`no_isbn`, `check_isbn`, `needs_cover`, `unreviewed`, and `manual` for typed-in details) are in README section 5.8.
+- **`COVER_PLACEHOLDER` heuristic.** `select_best()` and `is_placeholder()` in `isbndb_utils.py` assume ISBNdb marks a missing cover with one specific placeholder image. It does not: the "missing cover" images look the same but have different names and sizes. `scan_lookup.py` does not use the check; the review of each `unreviewed` cover catches placeholders. Drop the heuristic in the other scripts, or let a year match always win.
 
 ---
 
 ## Pending -- schema and ids
 
+- **Remove `edition` and `subjects`.** No longer wanted, in the database or in the snapshot sheets of `racks.xlsm`. Touches the schema, `FIELD_MAP`, `SNAPSHOT_FIELDS`, their tests and haddoapp's copy of the schema. The +/- cycle carries the data over: after `make bootstrap`, sheets that still have these columns import, the columns are reported as unknown and ignored. `scan_lookup.py` already leaves both empty.
 - **`stable_book_id`.** `book_id` changes with every bootstrap and re-import, so nothing outside the database can refer to a book by it. A second id in the style of `pdf_id` -- author(s) + year + a letter if needed, e.g. `(Haas 2006a)` -- minted once, stored in `book`, carried in the snapshot and the import vocabulary. It can change in rare cases; then a file named after it (e.g. a synopsis) is renamed by hand. Not needed for synopses after all: they are keyed by `isbn13`. Still the way to refer to a book from outside the database, e.g. for books without an ISBN. _Needs investigation:_ books without author or year.
 - **`book_revision.source` vs `revision_source`.** The column is called `source` in the table and `revision_source` in the view and the import vocabulary. Renaming the column changes the schema; do it together with `stable_book_id`, if at all.
 
@@ -91,6 +105,5 @@
 - **Tag pruning** -- `haddo_prune_tags()` removes tags no book uses, called from VBA with a confirm dialog. Low urgency: unused tags show up in `haddo_tag_stats()` with count 0.
 - **Named handles** -- handles are random tokens today, which suits VBA subs. Readable names (`SHELF-01`, ...) only if handles are ever reused from sheet formulas.
 - **`.pre-commit-config.yaml`** -- Black and basic linting hooks, at a natural pause.
-- **Tests for `extract_dimensions` / `extract_record`.** `select_best`, `extract_year` and `select_best_matching_year` are covered in `test_isbndb_utils.py`; `extract_dimensions` and `extract_record` are not.
-- **Authors separator.** `extract_record` joins ISBNdb's author list with `,`. A `/` would read better next to "Last, First" names; it only affects the CSV and the sheet, not the database.
+- **Tests for `extract_dimensions` / `extract_record`.** `select_best`, `extract_year`, `select_best_matching_year` and `dimension_values` are covered in `test_isbndb_utils.py`; `extract_dimensions` (which only formats the numbers of `dimension_values`) and `extract_record` are not.
 - **Anthropic SDK** -- add to `requirements.txt` if a Claude API fallback for photo analysis comes.

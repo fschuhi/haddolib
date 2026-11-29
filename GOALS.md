@@ -8,17 +8,9 @@
 
 ## 📍 Current Session Pointer
 
-**Where we are:** Synopses are on disk (2026-11-26): 1,415 of the 2,723 ISBNdb books have one, saved verbatim in `data/synopses/<isbn13>.txt` by `make isbndb-synopsis-isbn13`. The data side is done; the empty rest is a gap at ISBNdb, worst for German books. `make bootstrap` now writes a snapshot before it deletes the database. haddoapp refreshes `books.json` reliably now. All tests green.
+**Where we are:** One command from scan to sheet (2026-11-28): `make scan-lookup` turns a scan sheet into a lookup sheet that imports as it is (README section 5.8), and scanning has resumed with it. ISBNdb changed its data in November: authors partly as "Last, First", dimensions mostly gone, other editions for some ISBNs. All tests green.
 
-**What's next:** haddoapp first needs its other book-page fields; that decides the layout, and then the synopsis follows. Its plan is ready in `TODO.md` under _Synopses_. Other candidates: the small streamlining leftovers in `TODO.md`; cover management (crossing 3); or one of the three strategy topics below. haddoapp has its own pointer and a Christmas deadline.
-
----
-
-## 📍 Current Session Pointer
-
-**Where we are:** Streamlined, together with haddoapp (2026-11-25). One schema (`data/haddolib_default_schema.sql`); "dump" is now "snapshot"; the code is plain ASCII and named by the naming rules; `README.md` is the one orientation document, and `HISTORY.md` is a dated trophy case. The Excel import is checked live. All tests green.
-
-**What's next:** Pick at session start. Candidates: the small streamlining leftovers in `TODO.md`; `stable_book_id`, which synopses in the app would need; cover management (crossing 3); or one of the two strategy topics below. haddoapp has its own pointer and a Christmas deadline.
+**What's next:** First, in a fresh conversation: a plan to cut back complexity, especially in the tests (`TODO.md`, _quality / cleanup_). Then the duplicate-location check in the import (high priority, `TODO.md`), and scanning on. haddoapp has its own pointer and a Christmas deadline.
 
 ---
 
@@ -36,6 +28,7 @@ Data reaches the database through four PyXLL crossings, only the first batch-dri
 
 - **Help with curation, without sharing the catalogue.** Which books we own says a lot about my wife and me, so the real data stays at home. Ways to still get help with the workbench, the data quality (wrong covers, author spellings, missing ISBNs) and some automation: a local model (Ollama already runs here), or a made-up look-alike workbook to show the workflow. An own conversation.
 - **Who is the master: the sheets or the database?** Import is insert-only, so edits made only in the database (the tag dialog) are lost when it is wiped and re-imported. A forgotten `make snapshot` before `make bootstrap` lost six books' tags once; the bootstrap guard now takes the snapshot itself. The "checkpoint" idea: a snapshot sheet (`checkpoint 5`) with its own import range; rebuild from the newest checkpoint plus the +/- parts after it, the older parts are archive. Not settled: it replaces "the database can be rebuilt from the first import", and a snapshot sheet with an import button is a different thing from a +/- part. Related questions: an update-mode import (needs `stable_book_id`), a back-channel from haddoapp for tags, and where the database lives (today: the VM disk, with a manual copy to the Mac for haddoapp). A Postgres on the NAS would not have prevented the tag loss and means rewriting the database layer. An own conversation, together with "Mac first".
+- **Leaving ISBNdb.** ISBNdb changes its data without notice (API 2.9.0, November 2026): authors partly as "Last, First", other language codes, dimensions mostly gone, other editions for the same ISBN, subjects replaced by Thema codes. Its dimensions, the spine width above all, matter for deciding what fits in a box. Candidates: Open Library (`scripts/openlibrary_lookup.py` exists) and the German National Library (also for the synopsis gaps). An own conversation.
 - **Mac first.** Move as much as possible from the Windows VM to the Mac (`README.md` section 6.1 lists what runs where). Today Excel, PyXLL and the live database need the VM. Longer term: is Excel still the right workbench? An own conversation.
 
 ---
@@ -49,7 +42,7 @@ Data reaches the database through four PyXLL crossings, only the first batch-dri
 
 **Physical track (Frank, ongoing):**
 
-- **Scan the remainder** -- rack 15 (cookbooks); then ~400 books elsewhere in the house.
+- **Scan the remainder** -- rack 15 (cookbooks); then ~400 books elsewhere in the house; with a scan sheet and `make scan-lookup` (`README.md` section 5.8).
 - **Excel workbench** -- the catalogue curated in `racks.xlsm`, in +/- cycles (`README.md` section 4).
 
 *Books without an ISBN barcode are no special case: a `book` row with `isbn13 = NULL`, the location on the row, the photo as an `own_photo` cover, and a revision when there is bibliographic data. They show in `book_current` like any other book.*

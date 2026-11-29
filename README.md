@@ -16,7 +16,7 @@ haddolib is **not** a generic library-management system. It is a tool for two pe
 - **Live in Excel:** the import (crossing 1), the bookshelf view and the read queries, tag management (crossing 2), and the +/- snapshot cycle (section 4).
 - **Not built yet:** cover management (crossing 3) and bibliographic editing (crossing 4).
 - **Siblings:** haddoapp shows the library on the iPhone, read from a copy of the database; `pdf-annotations` gets ISBNdb synopses for its PDF library from haddolib's scripts (section 5).
-- **Physical track:** scanning is nearly through the Magazin; rack 15 (cookbooks) and ~400 books elsewhere in the house remain.
+- **Physical track:** scanning is nearly through the Magazin; rack 15 (cookbooks) and ~400 books elsewhere in the house remain. New books go through a scan sheet and `make scan-lookup` (section 5.8).
 
 The record of what was built and when is in `HISTORY.md`; where the project goes next is in `GOALS.md`; concrete open work is in `TODO.md`.
 
@@ -26,7 +26,7 @@ Upstream scripts on the Mac feed the Excel workbench; PyXLL "crossings" move dat
 
 ```mermaid
 flowchart TD
-    UP["Upstream (Mac): barcode scans + photos<br/>-> ISBNdb / VLM lookups -> racks.xlsm"]
+    UP["Upstream (Mac): barcode scans + photos<br/>-> scan sheet -> make scan-lookup -> racks.xlsm"]
     X["Excel workbench -- racks.xlsm (the frontend)"]
     UP --> X
 
@@ -58,7 +58,7 @@ Books live in IKEA Kallax units ("racks"), each subdivided into boxes numbered t
 
 A book's address is stored on its row as `room` / `space_label` / `bin_label` / `position`. "Space" and "bin" are the general terms; in the Magazin a space is a rack and a bin is a box, stored as labels like `rack 03` and `box 07`. haddoapp shows them as "Regal" and "Fach". The labels are zero-padded, so a plain text sort is the shelf order; they were generated in Excel when the first import was built from the scanning protocols. `position` is a `REAL`, so a book can be slotted in at 1.5 between 1 and 2.
 
-The upstream scanning pipeline: a NETUM barcode scanner writes one `.txt` file per rack, with control barcodes for `||BOX||` (next box), `||PH||` (photo taken, no usable barcode), `||DEL||` and `||END||` (`tools/control_sheet.py` prints the control sheet). ISBNs are looked up through ISBNdb (`scripts/isbndb_*.py`), books without a barcode are read from a cover photo by a local vision model (`scripts/photo_analysis.py`), and covers are downloaded into `data/covers/` (`scripts/cover_download.py`). The results land in `racks.xlsm`.
+The upstream scanning pipeline: the barcode scanner types ISBNs into Notepad++. A book without a barcode gets its ISBN typed in from inside the book, a short note to recognise it, or an empty line. The lines are copied into a scan sheet together with the location, and `make scan-lookup` turns it into a lookup sheet for `racks.xlsm` (section 5.8); covers are downloaded into `data/covers/` (`scripts/cover_download.py`). The earlier pipeline is still in the repo: the NETUM scanner's `.txt` files with control barcodes for `||BOX||` (next box), `||PH||` (photo taken, no usable barcode), `||DEL||` and `||END||` (`tools/control_sheet.py` prints the control sheet), the ISBNdb scripts `scripts/isbndb_*.py`, and a local vision model that reads title and author from a cover photo (`scripts/photo_analysis.py`).
 
 ### 3.2 Schema -- five tables and one view
 
@@ -182,6 +182,31 @@ haddoapp keeps a copy of `data/haddolib_default_schema.sql` in its `docs/`, iden
 - **Files:** same contract as in section 5.6. A file with text is a synopsis (UTF-8 with BOM); an empty file means "looked up, nothing found"; existing files are skipped unless `--force` is given. The text is stored as ISBNdb returns it.
 - **Failure:** a failed call (VPN, quota) stops the run with exit code 1 and writes nothing for that batch, so a failure is never recorded as "nothing found". A rerun carries on.
 
+### 5.8 Scan sheet -> lookup sheet
+
+Three kinds of sheet, one name each. A **scan sheet** is filled in after scanning; it is the input of `make scan-lookup`. A **lookup sheet** is what `make scan-lookup` writes. An **import sheet** is a sheet in `racks.xlsm` with an "import" button (section 4). "Import" always means sheet -> database; moving data between Excel files is "copy". A lookup sheet becomes an import sheet when it is copied into `racks.xlsm`.
+
+`make scan-lookup ARGS="-i data/input/<name>.xlsx"` (`scripts/scan_lookup.py`):
+
+- **Input:** the first sheet of the scan sheet, columns found by name: `room`, `space_label`, `bin_label`, `position`, `isbn`. Empty rows are skipped. Format `isbn` as Text in Excel. In the `isbn` cell, hyphens and spaces are removed; digits only (or 9 digits and `X`) is an ISBN candidate, and an ISBN-10 becomes an ISBN-13; anything else is a note.
+- **Calls:** every valid ISBN once, up to 100 per bulk call, about one call per second.
+- **Output** in `data/output/`: `<name>_lookup.xlsx` with exactly the snapshot columns, so it imports as it is; `<name>_cover_urls.txt`, one cover URL per line, for `cover_download.py`. Synopses go to `data/synopses/` under the contract of section 5.7; existing files are kept.
+- **Failure:** a failed call stops the run with exit code 1 before anything is written. A rerun is cheap, so a wrong ISBN is fixed in the scan sheet and the script run again.
+
+The state of a row is in its status fields only:
+
+| Case | `isbn13` | `book_status` | `revision_source` / `revision_comment` | `cover_ref` / `cover_source` / `cover_status` | `book_note` |
+|---|---|---|---|---|---|
+| empty, or a note | -- | `no_isbn` | -- | -- | the note, if any |
+| invalid ISBN | as scanned | `check_isbn` | -- | -- | -- |
+| not on ISBNdb | ISBN-13 | `not_in_isbndb` | -- | -- | -- |
+| on ISBNdb, with cover | ISBN-13 | `ready` | `isbndb` / `bulk import` | URL / `isbndb` / `unreviewed` | -- |
+| on ISBNdb, no cover | ISBN-13 | `needs_cover` | `isbndb` / `bulk import` | -- | -- |
+
+Book details from ISBNdb: numbers are numbers, a missing value is an empty cell; `authors` are joined with ` / ` (ISBNdb gives some as "Last, First"), `dewey_decimal` with `, `; `edition`, `subtitle` and `subjects` stay empty. The cover URL is ISBNdb's `image`, never `image_original`, whose key expires. A `cover_status` without a `cover_ref` is not stored on import, so "needs a photo" is a `book_status` (`needs_cover`).
+
+After the lookup, in `racks.xlsm`: review the covers, take photos, type in missing details. A row with typed-in book details needs `revision_source` = `manual`. On import, a row without `isbn13` is rejected as `no_key` until a photo is in `cover_ref`, and a `check_isbn` row as `invalid_isbn13`.
+
 ## 6 Running
 
 ### 6.1 Where things run
@@ -211,6 +236,7 @@ The `Makefile` works on both sides (Git Bash and GNU Make in the VM).
 - **`make photo-analysis`** -- read title and author from cover photos with a local vision model (Ollama).
 - **`make pdf-lst-to-queries` / `isbndb-synopsis`** -- the synopses for `pdf-annotations` (section 5.6).
 - **`make isbndb-synopsis-isbn13`** -- the synopses of the catalogue's books, from the newest snapshot (section 5.7).
+- **`make scan-lookup`** -- scan sheet -> lookup sheet through ISBNdb (section 5.8).
 - **`make help`** lists all targets.
 
 `scripts/openlibrary_lookup.py` (ISBN lookup through Open Library, the first provider) has no make target.

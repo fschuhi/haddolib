@@ -29,8 +29,20 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 
 from haddolib.app_books import open_read_only, read_books
+
+
+class Utf8JSONResponse(JSONResponse):
+    """JSON with "charset=utf-8" in its Content-Type header.
+
+    The body is UTF-8 either way. Without the charset, Safari has to guess the
+    encoding when it shows the raw JSON, guesses wrong and garbles every umlaut.
+    The app itself is not affected: fetch() always reads JSON as UTF-8.
+    """
+
+    media_type = "application/json; charset=utf-8"
 
 
 def create_app(db_path: Path, synopses_path: Path) -> FastAPI:
@@ -52,7 +64,7 @@ def create_app(db_path: Path, synopses_path: Path) -> FastAPI:
         flush=True,
     )
 
-    app = FastAPI(title="haddolib")
+    app = FastAPI(title="haddolib", default_response_class=Utf8JSONResponse)
 
     @app.get("/api/books")
     def books() -> list[dict[str, Any]]:

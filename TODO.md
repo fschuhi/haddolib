@@ -17,7 +17,7 @@
 - **Comments that point at missing docs.** `bridge_core.py` and `pyxll_bridge.py` refer to sections of `BRIDGE_CONTRACT.md`, which is not in the repo. Point them at `README.md` section 5 instead, or drop the reference.
 - **`binl` in the test helpers.** `tests/test_bridge_core.py` and `tests/test_roster_import.py` call the bin label `binl` in their row helpers; rename it to `bin_label`.
 - **Three pyflakes warnings.** f-strings without placeholders in `scripts/isbndb_lookup.py` (line 181) and `scripts/isbndb_query.py` (line 138); an unused variable `b2` in `tests/test_roster_import.py` (line 108).
-- **Extract `_SHELF_ORDER`.** The five list queries in `query_core.py` each end with `ORDER BY b.room, b.space_label, b.bin_label, b.position`. Write it once as a module-level constant, like `_TAGS_SUBQUERY`. Related: haddoapp sorts with `book_id` as a last tiebreaker and haddolib does not, so two books with the same (or no) `position` in one box can come out in a different order in Excel and in the app.
+- **Extract `_SHELF_ORDER`.** The five list queries in `query_core.py` each end with `ORDER BY b.room, b.space_label, b.bin_label, b.position`. Write it once as a module-level constant, like `_TAGS_SUBQUERY`. Related: `app_books.py` (the books for haddoapp) is a second place with a shelf order; it sorts with `book_id` as a last tiebreaker and `query_core.py` does not, so two books with the same (or no) `position` in one box can come out in a different order in Excel and in the app.
 
 ---
 
@@ -91,7 +91,7 @@
 
 - **`book_status` vocabulary:** open `TEXT` (e.g. `needs_data / needs_cover / ready`); a `CHECK` could follow once it settles through use.
 - **`cover_status` vocabulary:** open `TEXT` (`beautiful / from_thalia / wrong / missing / missing_fixed / ...`); `'unreviewed'` when nothing is supplied.
-- **`cover_ref` paths:** relative or absolute file paths, and how a URL maps to a downloaded file -- today the rule lives in `cover_download.py` and in haddoapp's `export_books.py` (README section 5.5).
+- **`cover_ref` paths:** relative or absolute file paths, and how a URL maps to a downloaded file -- today the rule lives in `cover_download.py` and in `app_books.py` (README section 5.5).
 - **Deleting a cover:** `ON DELETE SET NULL` clears `preferred_cover_id`; should the next cover become preferred automatically? (crossing 3)
 - **`book_current` columns:** the view does not show `created_at`, `preferred_cover_id` or `cover_id`. Cover management (crossing 3) will probably need some of them.
 - **Whole-block import checks:** a missing required column, a duplicate header, a block with headers but no rows -- none of these is checked as such today.

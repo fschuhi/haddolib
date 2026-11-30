@@ -96,7 +96,7 @@ A row is rejected with one of these reason codes: `non_numeric_value` (text in a
 
 ### 3.5 Pure core, thin PyXLL
 
-All real logic -- `roster`, `roster_import`, `bridge_core`, `query_core`, `tag_core`, `snapshot_core`, `catalog`, `common` -- uses only the standard library and `sqlite3` (plus `openpyxl` for `common.write_xlsx`) and is tested on the Mac. `pyxll_bridge.py` only marshals values and opens and closes a connection per call. So the Windows VM only has to prove that marshalling works, not that logic works.
+All real logic -- `roster`, `roster_import`, `bridge_core`, `query_core`, `tag_core`, `snapshot_core`, `catalog`, `common`, `app_books` -- uses only the standard library and `sqlite3` (plus `openpyxl` for `common.write_xlsx`) and is tested on the Mac. `pyxll_bridge.py` only marshals values and opens and closes a connection per call. So the Windows VM only has to prove that marshalling works, not that logic works.
 
 ## 4 The +/- cycle
 
@@ -157,13 +157,72 @@ List queries reach Excel as opaque handle strings, `haddo:{session_id}:{kind}:{t
 
 ### 5.5 haddoapp
 
-haddoapp reads a copy of the live database (its README describes how the copy is made) and never writes to it. It relies on:
+haddolib writes haddoapp's `books.json`. `make export-books` (on the Mac) reads haddoapp's copy of the live database, `data/haddolib-copy.db` in haddoapp's folder (haddoapp's README describes how the copy is made), opens it read-only and writes `public/books.json` there. The logic is `read_books` in `app_books.py`; `scripts/export_books.py` is the command-line shell around it. haddoapp itself never reads the database.
 
-- the `book_current` columns `book_id`, `isbn13`, `title`, `authors`, `room`, `space_label`, `bin_label`, `position` and `cover_ref`;
-- the tables `book_tag` (`book_id`, `tag_id`) and `tag` (`tag_id`, `name`);
-- the `cover_ref` rule: a URL means the file named after the last part of the URL, in `data/covers/` (as `cover_download.py` saves it); anything else is a file name in `data/photos/`.
+`books.json` is a list with one object per book, in shelf order (`room`, `space_label`, `bin_label`, `position`, then `book_id`), read from the view `book_current` and the tables `book_tag` and `tag`:
 
-haddoapp keeps a copy of `data/haddolib_default_schema.sql` in its `docs/`, identical to haddolib's.
+| Field              | Type            | Content                                                                                                 |
+| ------------------ | --------------- | ------------------------------------------------------------------------------------------------------- |
+| `book_id`          | number          | identity of the book in `haddolib`                                                                      |
+| `isbn13`           | string or null  | ISBN-13, if known                                                                                       |
+| `title`            | string or null  | from the newest revision; null if the book has none                                                     |
+| `authors`          | string or null  | from the newest revision, as stored: older entries comma-separated, newer ones as `Author 1 / Author 2` |
+| `publisher`        | string or null  | from the newest revision                                                                                |
+| `date_published`   | string or null  | from the newest revision, in mixed forms, e.g. `2020-09` or `2025`                                      |
+| `pages`            | number or null  | from the newest revision                                                                                |
+| `binding`          | string or null  | from the newest revision                                                                                |
+| `language`         | string or null  | from the newest revision; older entries two letters (`de`), newer ones three (`deu`)                    |
+| `room`             | string or null  | e.g. `Magazin`                                                                                          |
+| `space_label`      | string or null  | e.g. `rack 01`                                                                                          |
+| `bin_label`        | string or null  | e.g. `box 01`                                                                                           |
+| `position`         | number or null  | order within the box                                                                                    |
+| `tags`             | list of strings | sorted by name, ignoring upper/lower case; empty if no tags                                             |
+| `cover_file`       | string or null  | path of the cover image, relative to the app (see below)                                                |
+| `synopsis_file`    | string or null  | path of the synopsis, relative to the app, e.g. `synopses/9780000000002.txt`; null if the book has none |
+| `book_note`        | string or null  | free note on the book                                                                                   |
+| `book_status`      | string or null  | workflow state of the book, e.g. `ready`                                                                |
+| `revision_source`  | string or null  | source of the newest revision, e.g. `isbndb`, `manual`                                                  |
+| `revision_comment` | string or null  | why the newest revision exists, e.g. `bulk import`                                                      |
+| `cover_source`     | string or null  | source of the preferred cover, e.g. `isbndb`, `own_photo`; null if the book has no cover                |
+| `cover_status`     | string or null  | workflow state of the preferred cover, e.g. `beautiful`; null if the book has no cover                  |
+
+The workflow fields (`book_status` to `cover_status`) come with their default values; the app decides which values the book page shows.
+
+`cover_file` is made from `cover_ref` of the preferred cover:
+
+- a URL (from ISBNdb) -> `covers/` + the last part of the URL
+- anything else (an own photo) -> `photos/` + `cover_ref`, spaces unchanged; the app encodes them
+- no cover -> `null`
+
+An invented example:
+
+```json
+{
+  "book_id": 1,
+  "isbn13": "9780000000002",
+  "title": "Über Bücher",
+  "authors": "Erika Mustermann",
+  "publisher": "Musterverlag",
+  "date_published": "2020-09",
+  "pages": 312,
+  "binding": "Taschenbuch",
+  "language": "deu",
+  "room": "Magazin",
+  "space_label": "rack 02",
+  "bin_label": "box 01",
+  "position": 2.0,
+  "tags": ["Mathematik", "Physik"],
+  "cover_file": "covers/1234567890.jpg",
+  "book_note": "annotated",
+  "book_status": "ready",
+  "revision_source": "isbndb",
+  "revision_comment": "bulk import",
+  "cover_source": "isbndb",
+  "cover_status": "beautiful"
+}
+```
+
+`covers/`, `photos/` and `synopses/` are haddolib's `data/covers/` (as `cover_download.py` saves the files), `data/photos/` and `data/synopses/`, linked or mounted into the app's folder.
 
 ### 5.6 pdf-annotations
 
@@ -237,6 +296,7 @@ The `Makefile` works on both sides (Git Bash and GNU Make in the VM).
 - **`make pdf-lst-to-queries` / `isbndb-synopsis`** -- the synopses for `pdf-annotations` (section 5.6).
 - **`make isbndb-synopsis-isbn13`** -- the synopses of the catalogue's books, from the newest snapshot (section 5.7).
 - **`make scan-lookup`** -- scan sheet -> lookup sheet through ISBNdb (section 5.8).
+- **`make export-books`** -- haddoapp's `books.json`, from its database copy (section 5.5).
 - **`make help`** lists all targets.
 
 `scripts/openlibrary_lookup.py` (ISBN lookup through Open Library, the first provider) has no make target.

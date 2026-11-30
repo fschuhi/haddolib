@@ -9,6 +9,7 @@
 
 ---
 
+- **2026-11-30:** haddolib writes the app's books itself: `make export-books` puts `books.json` into haddoapp, and haddoapp becomes pure JavaScript. The first step towards a database on the NAS, where a small server will hand the same books to our iPhones.
 - **2026-11-29:** Scanning resumes, the new way: scan, fill in the scan sheet, one command, and the books are ready for Excel.
 - **2026-11-28:** One command from scan to sheet: `make scan-lookup` turns a scan sheet into a lookup sheet that imports as it is, with synopses on the way. Three sheets, three names: scan, lookup, import. The state of each book is in its status fields, nowhere else.
 - **2026-11-26:** Synopses: 1,415 of the 2,723 books known to ISBNdb now have one, saved exactly as ISBNdb delivers them, one file per ISBN (`make isbndb-synopsis-isbn13`). The gaps are ISBNdb's, mostly the German books.

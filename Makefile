@@ -39,7 +39,7 @@ SETUP_STAMP   = $(VENV_DIR)/.setup_stamp
 .PHONY: clean help
 .PHONY: showtree gentree filesdump filesdump-detailed
 .PHONY: bootstrap backup snapshot isbndb-lookup isbndb-search isbndb-query photo-analysis pdf-lst-to-queries isbndb-synopsis isbndb-synopsis-isbn13 scan-lookup
-.PHONY: export-books serve
+.PHONY: export-books serve deploy-server
 
 all: setup
 
@@ -121,6 +121,25 @@ serve: $(SETUP_STAMP) ## Run the server on the Mac at http://localhost:8000 (APP
 	@test -f "$(APP_DIR)/data/haddolib-copy.db" || { echo "No database copy at $(APP_DIR)/data/haddolib-copy.db - copy it there, or pass APP_DIR=..."; exit 1; }
 	HADDOLIB_DB="$(APP_DIR)/data/haddolib-copy.db" HADDOLIB_SYNOPSES=data/synopses \
 		$(RUN) -m uvicorn --factory haddolib.server:app_from_environment --port 8000
+
+# Copies what the server's Docker image is built from to the NAS (on the Mac,
+# with the shared folder docker open in the Finder): Dockerfile, compose.yaml,
+# requirements-server.txt and src/haddolib/. Container Manager builds the image
+# there. rsync copies only what changed, so running it again is safe; nothing on
+# the NAS is deleted.
+NAS_SERVER ?= /Volumes/docker/haddolib/server
+SERVER_FILES = Dockerfile compose.yaml requirements-server.txt
+
+deploy-server: ## Copy the server's files to the NAS (NAS_SERVER=...)
+	@test -d "$(NAS_SERVER)" || { echo "NAS not connected, or no folder haddolib/server: open docker in the Finder ($(NAS_SERVER) not found)"; exit 1; }
+	@echo "--- Copying the server's files -> $(NAS_SERVER) ---"
+	rsync -rt $(SERVER_FILES) "$(NAS_SERVER)/"
+	rsync -rt --exclude __pycache__ --exclude '*.egg-info' src "$(NAS_SERVER)/"
+	@echo "--- Checking that every file arrived unchanged ---"
+	@for file in $(SERVER_FILES) $$(find src/haddolib -type f -not -path '*/__pycache__/*'); do \
+		cmp -s "$$file" "$(NAS_SERVER)/$$file" || { echo "Not arrived: $$file - run make deploy-server again"; exit 1; }; \
+	done
+	@echo "Copied to $(NAS_SERVER). Rebuild the project in Container Manager."
 
 # --- Utilities ---
 

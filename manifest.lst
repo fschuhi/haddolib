@@ -65,6 +65,9 @@ src/haddolib/query_core.py
 src/haddolib/tag_core.py
 
 ### --- FastAPI server ---
+compose.yaml
+Dockerfile
+requirements-server.txt
 src/haddolib/server.py
 
 ### --- VBA macros for the bridge ---

@@ -288,6 +288,7 @@ The `Makefile` works on both sides (Git Bash and GNU Make in the VM).
 - Every connection is opened through `database.connect`: foreign keys on, rollback journal (`DELETE`), rows readable by column name.
 - `make backup` copies it with SQLite's backup API into a timestamped folder under `Y:\Projects\haddolib\bak` and `X:\SQLite-bak\haddolib`.
 - Tests use a fresh in-memory database per test (`empty_db` in `tests/conftest.py`).
+- **The server on the NAS** (section 5.5) runs in the Docker container `haddolib-server`, built from `Dockerfile` and `compose.yaml` in the repo root. In the shared folder `docker` it uses `haddolib/server/` (the files `make deploy-server` copies there; the project folder in Container Manager), `haddolib/db/` (its own copy of the database, `haddolib.db`) and `haddolib/synopses/`. The last two are mounted read-only; the server answers on port 8081. `requirements-server.txt` pins its libraries to the versions on the Mac.
 
 ### 6.3 Make targets
 
@@ -302,6 +303,7 @@ The `Makefile` works on both sides (Git Bash and GNU Make in the VM).
 - **`make scan-lookup`** -- scan sheet -> lookup sheet through ISBNdb (section 5.8).
 - **`make export-books`** -- haddoapp's `books.json`, from its database copy (section 5.5).
 - **`make serve`** -- the server on the Mac at `http://localhost:8000`, against the same copy (section 5.5).
+- **`make deploy-server`** -- copy the server's files to `docker/haddolib/server/` on the NAS (section 6.2); then rebuild the project in Container Manager.
 - **`make help`** lists all targets.
 
 `scripts/openlibrary_lookup.py` (ISBN lookup through Open Library, the first provider) has no make target.

@@ -1,0 +1,17 @@
+# The haddolib server on the NAS: one container, built from the Dockerfile next to this file.
+# In Container Manager: a project whose folder is docker/haddolib/server.
+services:
+  haddolib-server:
+    build: .
+    container_name: haddolib-server
+    restart: unless-stopped
+    ports:
+      - "8081:8000"            # NAS port 8081 -> the server's port 8000
+    environment:
+      HADDOLIB_DB: /data/db/haddolib.db
+      HADDOLIB_SYNOPSES: /data/synopses
+    volumes:
+      # The folders next to this one on the NAS, read-only. The db FOLDER, not
+      # the file: a newly copied haddolib.db is then seen without a restart.
+      - ../db:/data/db:ro
+      - ../synopses:/data/synopses:ro

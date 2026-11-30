@@ -64,6 +64,9 @@ src/haddolib/pyxll_bridge.py
 src/haddolib/query_core.py
 src/haddolib/tag_core.py
 
+### --- FastAPI server ---
+src/haddolib/server.py
+
 ### --- VBA macros for the bridge ---
 bas/clDataSheet.cls
 bas/clHaddoBookshelf.cls
@@ -104,6 +107,7 @@ tests/test_query_core.py
 #tests/test_roster.py
 #tests/test_roster_import.py
 tests/test_scan_lookup.py
+tests/test_server.py
 #tests/test_tag_core.py
 
 ### --- DevOps tools ---

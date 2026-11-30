@@ -39,7 +39,7 @@ SETUP_STAMP   = $(VENV_DIR)/.setup_stamp
 .PHONY: clean help
 .PHONY: showtree gentree filesdump filesdump-detailed
 .PHONY: bootstrap backup snapshot isbndb-lookup isbndb-search isbndb-query photo-analysis pdf-lst-to-queries isbndb-synopsis isbndb-synopsis-isbn13 scan-lookup
-.PHONY: export-books
+.PHONY: export-books serve
 
 all: setup
 
@@ -112,6 +112,15 @@ export-books: $(SETUP_STAMP) ## Write haddoapp's books.json from its database co
 	@test -f "$(APP_DIR)/data/haddolib-copy.db" || { echo "No database copy at $(APP_DIR)/data/haddolib-copy.db - copy it there, or pass APP_DIR=..."; exit 1; }
 	@test -d data/synopses || { echo "No synopses folder at data/synopses"; exit 1; }
 	$(RUN) scripts/export_books.py "$(APP_DIR)/data/haddolib-copy.db" "$(APP_DIR)/public/books.json" data/synopses
+
+# --- The server ---
+# Runs the server on the Mac at http://localhost:8000 (/docs lists the endpoints),
+# against haddoapp's database copy and data/synopses/, the same files as export-books.
+# Stop it with Ctrl+C.
+serve: $(SETUP_STAMP) ## Run the server on the Mac at http://localhost:8000 (APP_DIR=...)
+	@test -f "$(APP_DIR)/data/haddolib-copy.db" || { echo "No database copy at $(APP_DIR)/data/haddolib-copy.db - copy it there, or pass APP_DIR=..."; exit 1; }
+	HADDOLIB_DB="$(APP_DIR)/data/haddolib-copy.db" HADDOLIB_SYNOPSES=data/synopses \
+		$(RUN) -m uvicorn --factory haddolib.server:app_from_environment --port 8000
 
 # --- Utilities ---
 

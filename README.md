@@ -98,6 +98,8 @@ A row is rejected with one of these reason codes: `non_numeric_value` (text in a
 
 All real logic -- `roster`, `roster_import`, `bridge_core`, `query_core`, `tag_core`, `snapshot_core`, `catalog`, `common`, `app_books` -- uses only the standard library and `sqlite3` (plus `openpyxl` for `common.write_xlsx`) and is tested on the Mac. `pyxll_bridge.py` only marshals values and opens and closes a connection per call. So the Windows VM only has to prove that marshalling works, not that logic works.
 
+`server.py` is a second thin shell, for the network: it calls `app_books.read_books` and opens and closes a read-only connection per request (section 5.5).
+
 ## 4 The +/- cycle
 
 Corrections to the library are made in Excel, and the database is rebuilt from them. One cycle, here for books whose `cover_status` is `missing`:
@@ -224,6 +226,8 @@ An invented example:
 
 `covers/`, `photos/` and `synopses/` are haddolib's `data/covers/` (as `cover_download.py` saves the files), `data/photos/` and `data/synopses/`, linked or mounted into the app's folder.
 
+The server (`server.py`, FastAPI) delivers the same list over the network: `GET /api/books` returns exactly what `read_books` returns. It reads its database and synopses folder from the environment variables `HADDOLIB_DB` and `HADDOLIB_SYNOPSES`, opens the database read-only for each request, and stops at start if either is missing. At start it prints the SQLite version (the schema's `STRICT` tables need 3.37 or newer). `make serve` runs it on the Mac against haddoapp's copy; `/docs` lists the endpoints and lets you try them.
+
 ### 5.6 pdf-annotations
 
 `pdf-annotations` manages a library of PDFs named `(Author[+Author...] YYYY[a]) Title.pdf`. haddolib fetches their synopses from ISBNdb:
@@ -297,6 +301,7 @@ The `Makefile` works on both sides (Git Bash and GNU Make in the VM).
 - **`make isbndb-synopsis-isbn13`** -- the synopses of the catalogue's books, from the newest snapshot (section 5.7).
 - **`make scan-lookup`** -- scan sheet -> lookup sheet through ISBNdb (section 5.8).
 - **`make export-books`** -- haddoapp's `books.json`, from its database copy (section 5.5).
+- **`make serve`** -- the server on the Mac at `http://localhost:8000`, against the same copy (section 5.5).
 - **`make help`** lists all targets.
 
 `scripts/openlibrary_lookup.py` (ISBN lookup through Open Library, the first provider) has no make target.

@@ -16,3 +16,9 @@ pytest>=8.0
 
 # Excel
 openpyxl
+
+# The server (FastAPI, run by uvicorn); httpx2 for FastAPI's TestClient in the tests
+# (Starlette's TestClient prefers httpx2; with only httpx it warns of a deprecation)
+fastapi
+uvicorn
+httpx2

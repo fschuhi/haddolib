@@ -1,8 +1,8 @@
 """Tests for src/haddolib/app_books.py and scripts/export_books.py.
 
-The tests build a small invented library from the schema, so no real book
-data ends up in this public repo. The script lives outside the package, so it
-is loaded by path.
+The tests use the invented library from conftest.py (library_path,
+synopses_path), so no real book data ends up in this public repo. The script
+lives outside the package, so it is loaded by path.
 """
 
 import importlib.util
@@ -19,69 +19,12 @@ from haddolib.app_books import (
     read_books,
     synopsis_file_for,
 )
-from haddolib.database import DEFAULT_SCHEMA
-
-SCHEMA_SQL = DEFAULT_SCHEMA
 
 _SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "export_books.py"
 _spec = importlib.util.spec_from_file_location("export_books", _SCRIPT)
 _script = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_script)
 main = _script.main
-
-# Three invented books, inserted in book_id order but shelved differently:
-#   book 1: every field filled, ISBNdb cover, two tags, rack 02 / box 01 / position 2
-#   book 2: own photo as cover, no ISBN, no tags, rack 01 / box 02 / position 1
-#   book 3: freshly scanned: no revision, no cover, rack 01 / box 01 / position 1
-INVENTED_BOOKS_SQL = """
-INSERT INTO book (book_id, isbn13, room, space_label, bin_label, position, created_at) VALUES
-    (1, '9780000000002', 'Magazin', 'rack 02', 'box 01', 2.0, '2026-01-01'),
-    (2, NULL,            'Magazin', 'rack 01', 'box 02', 1.0, '2026-01-01'),
-    (3, '9780000000019', 'Magazin', 'rack 01', 'box 01', 1.0, '2026-01-01');
-
-UPDATE book SET book_note = 'annotated', book_status = 'ready' WHERE book_id = 1;
-
-INSERT INTO book_revision (book_id, source, created_at, title, authors) VALUES
-    (1, 'isbndb', '2026-01-02', 'Über Bücher', 'Erika Mustermann'),
-    (2, 'manual', '2026-01-02', 'Ein Buch ohne ISBN', 'Max Mustermann');
-
-UPDATE book_revision
-SET publisher = 'Musterverlag', date_published = '2020-09', pages = 312,
-    binding = 'Taschenbuch', language = 'deu', revision_comment = 'bulk import'
-WHERE book_id = 1;
-
-INSERT INTO cover (cover_id, book_id, cover_ref, cover_source, cover_status, created_at) VALUES
-    (10, 1, 'https://images.isbndb.com/covers/1234567890.jpg', 'isbndb', 'beautiful', '2026-01-02'),
-    (20, 2, 'rack_01 2026-02-16 21.29.43.jpg', 'own_photo', 'beautiful', '2026-01-02');
-
-UPDATE book SET preferred_cover_id = 10 WHERE book_id = 1;
-UPDATE book SET preferred_cover_id = 20 WHERE book_id = 2;
-
-INSERT INTO tag (tag_id, name) VALUES (1, 'Physik'), (2, 'Mathematik');
-INSERT INTO book_tag (book_id, tag_id) VALUES (1, 1), (1, 2);
-"""
-
-
-@pytest.fixture
-def library_path(tmp_path):
-    """Path to a temporary database holding the invented library."""
-    path = tmp_path / "library.db"
-    with closing(sqlite3.connect(path)) as connection:
-        connection.executescript(SCHEMA_SQL.read_text(encoding="utf-8"))
-        connection.executescript(INVENTED_BOOKS_SQL)
-        connection.commit()
-    return path
-
-
-@pytest.fixture
-def synopses_path(tmp_path):
-    """A synopses folder with a synopsis for book 1 only."""
-    path = tmp_path / "synopses"
-    path.mkdir()
-    (path / "9780000000002.txt").write_text(
-        "<p>Ein Buch über Bücher.</p>", encoding="utf-8"
-    )
-    return path
 
 
 @pytest.fixture

@@ -39,6 +39,7 @@ SETUP_STAMP   = $(VENV_DIR)/.setup_stamp
 .PHONY: clean help
 .PHONY: showtree gentree filesdump filesdump-detailed
 .PHONY: bootstrap backup snapshot isbndb-lookup isbndb-search isbndb-query photo-analysis pdf-lst-to-queries isbndb-synopsis isbndb-synopsis-isbn13 scan-lookup
+.PHONY: export-books
 
 all: setup
 
@@ -99,6 +100,18 @@ isbndb-synopsis-isbn13: $(SETUP_STAMP) ## Fetch synopses of all ISBNdb books in 
 
 scan-lookup: $(SETUP_STAMP) ## Scan sheet -> lookup sheet via ISBNdb (ARGS="-i data/input/<name>.xlsx")
 	$(RUN) scripts/scan_lookup.py $(ARGS)
+
+# --- haddoapp ---
+# books.json for haddoapp, written into its folder (on the Mac).
+# It reads haddoapp's COPY of the database, never the live one in the VM;
+# the synopses come from data/synopses/ here.
+# Override the folder on the command line, e.g.  make export-books APP_DIR=~/Projects/haddoapp
+APP_DIR ?= ../haddoapp
+
+export-books: $(SETUP_STAMP) ## Write haddoapp's books.json from its database copy (APP_DIR=...)
+	@test -f "$(APP_DIR)/data/haddolib-copy.db" || { echo "No database copy at $(APP_DIR)/data/haddolib-copy.db - copy it there, or pass APP_DIR=..."; exit 1; }
+	@test -d data/synopses || { echo "No synopses folder at data/synopses"; exit 1; }
+	$(RUN) scripts/export_books.py "$(APP_DIR)/data/haddolib-copy.db" "$(APP_DIR)/public/books.json" data/synopses
 
 # --- Utilities ---
 

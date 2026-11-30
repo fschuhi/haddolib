@@ -32,6 +32,7 @@ pyproject.toml
 
 ### --- Workflow tools (CSV-producing scripts, macOS-side) ---
 scripts/cover_download.py
+scripts/export_books.py
 scripts/isbndb_lookup.py
 scripts/isbndb_query.py
 scripts/isbndb_search.py
@@ -44,6 +45,7 @@ scripts/scan_lookup.py
 #scripts/openlibrary_lookup.py
 
 ### --- Shared foundation ---
+src/haddolib/app_books.py
 src/haddolib/catalog.py
 src/haddolib/common.py
 src/haddolib/database.py
@@ -89,6 +91,7 @@ tests/test_bridge_core.py
 tests/test_catalog.py
 
 ## large, stable, low-entropy for orientation purposes
+tests/test_app_books.py
 #tests/test_common.py
 #tests/test_common_coercion.py
 #tests/test_common_xlsx.py

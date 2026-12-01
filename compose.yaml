@@ -23,13 +23,18 @@ services:
     image: nginx:latest
     container_name: haddoapp
     restart: unless-stopped
+    # nginx looks up the name haddolib-server when it starts, and refuses to
+    # start if that container does not exist yet: start the server first.
+    depends_on:
+      - haddolib-server
     ports:
       - "8080:80"              # NAS port 8080 -> nginx's port 80
     volumes:
       # Relative to this folder (docker/haddolib/server), all read-only:
-      # the app, the haddolib folders inside it, and the nginx config.
+      # the app, the haddolib folders inside it, and the nginx config
+      # (nginx/default.conf from haddolib, copied here by make deploy-server).
       - ../../haddoapp:/usr/share/nginx/html:ro
       - ../covers:/usr/share/nginx/html/covers:ro
       - ../photos:/usr/share/nginx/html/photos:ro
       - ../synopses:/usr/share/nginx/html/synopses:ro
-      - ../../haddoapp-nginx:/etc/nginx/conf.d:ro
+      - ./nginx:/etc/nginx/conf.d:ro

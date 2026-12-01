@@ -124,7 +124,7 @@ serve: $(SETUP_STAMP) ## Run the server on the Mac at http://localhost:8000 (APP
 
 # Copies what the server's Docker image is built from to the NAS (on the Mac,
 # with the shared folder docker open in the Finder): Dockerfile, compose.yaml,
-# requirements-server.txt and src/haddolib/. Container Manager builds the image
+# requirements-server.txt, src/haddolib/ and nginx/ (haddoapp's nginx config). Container Manager builds the image
 # there. rsync copies only what changed, so running it again is safe; nothing on
 # the NAS is deleted.
 NAS_SERVER ?= /Volumes/docker/haddolib/server
@@ -135,8 +135,9 @@ deploy-server: ## Copy the server's files to the NAS (NAS_SERVER=...)
 	@echo "--- Copying the server's files -> $(NAS_SERVER) ---"
 	rsync -rt $(SERVER_FILES) "$(NAS_SERVER)/"
 	rsync -rt --exclude __pycache__ --exclude '*.egg-info' src "$(NAS_SERVER)/"
+	rsync -rt nginx "$(NAS_SERVER)/"
 	@echo "--- Checking that every file arrived unchanged ---"
-	@for file in $(SERVER_FILES) $$(find src/haddolib -type f -not -path '*/__pycache__/*'); do \
+	@for file in $(SERVER_FILES) $$(find src/haddolib -type f -not -path '*/__pycache__/*') $$(find nginx -type f); do \
 		cmp -s "$$file" "$(NAS_SERVER)/$$file" || { echo "Not arrived: $$file - run make deploy-server again"; exit 1; }; \
 	done
 	@echo "Copied to $(NAS_SERVER). Rebuild the project in Container Manager."

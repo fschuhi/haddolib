@@ -67,6 +67,7 @@ src/haddolib/tag_core.py
 ### --- FastAPI server ---
 compose.yaml
 Dockerfile
+nginx/default.conf
 requirements-server.txt
 src/haddolib/server.py
 

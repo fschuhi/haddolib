@@ -1,5 +1,6 @@
-# The haddolib server on the NAS: one container, built from the Dockerfile next to this file.
-# In Container Manager: a project whose folder is docker/haddolib/server.
+# haddolib on the NAS: the server (built from the Dockerfile next to this file)
+# and haddoapp's nginx, which serves the app. Both in one project, so they share
+# its network. In Container Manager: a project whose folder is docker/haddolib/server.
 services:
   haddolib-server:
     build: .
@@ -15,3 +16,20 @@ services:
       # the file: a newly copied haddolib.db is then seen without a restart.
       - ../db:/data/db:ro
       - ../synopses:/data/synopses:ro
+
+  # haddoapp, served by nginx: the same port, mounts and config as the container
+  # that haddoapp's README describes creating by hand.
+  haddoapp:
+    image: nginx:latest
+    container_name: haddoapp
+    restart: unless-stopped
+    ports:
+      - "8080:80"              # NAS port 8080 -> nginx's port 80
+    volumes:
+      # Relative to this folder (docker/haddolib/server), all read-only:
+      # the app, the haddolib folders inside it, and the nginx config.
+      - ../../haddoapp:/usr/share/nginx/html:ro
+      - ../covers:/usr/share/nginx/html/covers:ro
+      - ../photos:/usr/share/nginx/html/photos:ro
+      - ../synopses:/usr/share/nginx/html/synopses:ro
+      - ../../haddoapp-nginx:/etc/nginx/conf.d:ro

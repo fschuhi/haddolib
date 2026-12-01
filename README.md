@@ -289,6 +289,14 @@ The `Makefile` works on both sides (Git Bash and GNU Make in the VM).
 - `make backup` copies it with SQLite's backup API into a timestamped folder under `Y:\Projects\haddolib\bak` and `X:\SQLite-bak\haddolib`.
 - Tests use a fresh in-memory database per test (`empty_db` in `tests/conftest.py`).
 - **The server on the NAS** (section 5.5) runs in the Docker container `haddolib-server`, built from `Dockerfile` and `compose.yaml` in the repo root. In the shared folder `docker` it uses `haddolib/server/` (the files `make deploy-server` copies there; the project folder in Container Manager), `haddolib/db/` (its own copy of the database, `haddolib.db`) and `haddolib/synopses/`. The last two are mounted read-only; the server answers on port 8081. `requirements-server.txt` pins its libraries to the versions on the Mac.
+- **Setting up the server, the first time:** in `docker/haddolib/`, create the folders `server` and `db`; copy the database copy to `db/haddolib.db` (Excel closed, no `-journal` file next to it); `make deploy-server`; in Container Manager, Projekt -> Erstellen, name `haddolib`, path `docker/haddolib/server`, with the existing `compose.yaml`, no Web Station portal. The first build downloads the Python image and the libraries.
+- **Rebuilding the server after a code change.** The code is copied into the image when it is built. "Neustart" restarts the old image, and "Erstellen" builds only if the project has no image. So, in this order:
+  1. `make deploy-server`
+  2. Container Manager: Projekt -> `haddolib` -> Aktion -> **Bereinigen** (removes the project's container and network, keeps the image)
+  3. Image -> delete **`haddolib-haddolib-server`** (leave `python` and `nginx` alone)
+  4. Projekt -> `haddolib` -> Aktion -> **Erstellen** (builds steps 1 to 8, then starts the container)
+  5. Check: `curl -s -D - -o /dev/null http://<NAS address>:8081/api/books` shows the headers of the new server.
+- **A new database copy** in `docker/haddolib/db/` needs none of this: the folder is mounted, not built into the image, so the server reads the new file with the next request.
 
 ### 6.3 Make targets
 

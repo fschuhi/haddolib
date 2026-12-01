@@ -21,9 +21,20 @@
 
 ---
 
+## Database on the NAS -- tags from the iPhones (before Christmas)
+
+- ~~**Step 0 and 1a: the server on the NAS, read-only.**~~ -- done 2026-11-30: `app_books.py` (moved from haddoapp) builds the books for the app; `make export-books` writes haddoapp's `books.json`; `server.py` (FastAPI, factory `create_app`, plain `def` endpoints) answers `GET /api/books` with `charset=utf-8`; `make serve` runs it on the Mac. On the NAS: `Dockerfile`, `compose.yaml`, `requirements-server.txt` (pinned), `make deploy-server`, the Container Manager project `haddolib` on port 8081, the database copy in `docker/haddolib/db/` mounted read-only. Setup and the rebuild routine: README section 6.2.
+- **Step 1b: haddoapp loads from the server.** nginx forwards `/api/` to `haddolib-server`; the app gets a switch between `books.json` and `/api/books`. Open decision: nginx joins the `haddolib` project (one `compose.yaml` for both containers, names resolve inside the project network) or reaches the server through the NAS address. Milestone: haddoapp reads from the NAS database.
+- **Step 2: push, from the VM.** The live database (in the VM) replaces the NAS database in `docker/haddolib/db/`, with `make backup` first. Refused while the tag log holds entries not yet pulled (step 4).
+- **Step 3: the server writes tags.** An endpoint that sets a book's tags (reusing `tag_core.set_tags`), with a Pydantic model for the request. Each change also goes into the tag log: when, the book's natural key (`isbn13`, or the photo `cover_ref`), the tags before, the tags after. The tag log is append-only and survives a push. The NAS database is then mounted read-write. Tested on the Mac with `make serve` and `make dev`.
+- **Step 4: pull, into the live database.** Applies the tag log's new entries by natural key, like `make patch`: checks every entry first (local tags equal "tags before", the book exists), then applies all or nothing. `make backup` first. Works after a bootstrap, because the natural key survives it. The cycle: pull -> snapshot -> Excel -> bootstrap -> import (any number of parts) -> pull -> push.
+- **Step 5: tag editing on haddoapp's book page.** In haddoapp. Milestone: my wife tags on her iPhone.
+- **Rebuild in one step.** Today a code change needs four clicks in Container Manager (README section 6.2). Options: `pull_policy: build` in `compose.yaml`, or SSH on the NAS (off today) for a `make` target. _Needs investigation_
+
+---
+
 ## Scanning -- scan sheet -> lookup sheet
 
-- ~~**Scan sheet -> lookup sheet.**~~ -- done 2026-11-28: `make scan-lookup ARGS="-i data/input/<name>.xlsx"` reads a scan sheet (`room`, `space_label`, `bin_label`, `position`, `isbn`), looks up every valid ISBN on ISBNdb in bulk calls and writes `data/output/<name>_lookup.xlsx` (the snapshot columns, imports as it is), `data/output/<name>_cover_urls.txt` and new `data/synopses/<isbn13>.txt` files. The state of each row is in its status fields only (README section 5.8). New in `isbndb_utils.py`: `dimension_values` gives the dimensions as numbers; `extract_dimensions` formats them for the CSV scripts, its output unchanged.
 - **Covers through `make scan-lookup`.** Let the target also run `cover_download.py` on the cover URL list. Until then by hand: `python scripts/cover_download.py -i data/output/<name>_cover_urls.txt -o data/covers/`.
 - **Retire `isbndb_lookup.py`.** `make scan-lookup` replaces it for scanning. Check what else still uses it (`make isbndb-lookup`, README section 6.3), then remove script and target.
 - **Rename "lookup".** The word does not sit well: the lookup sheet, `scan_lookup.py`, `make scan-lookup`, and the older `isbndb_lookup.py`. Find a better name, then rename everywhere in one step.
@@ -59,6 +70,7 @@
 
 ## Pending -- quality / cleanup
 
+- **Two leftovers from the move of `app_books.py`.** Its comment on the folder constants still says the folders "will be" on the NAS (they are mounts there now); the invented example in README section 5.5 has no `synopsis_file`, although the table lists it.
 - **Cut back complexity, especially in the tests.** Many tests check small details, several the same thing twice. Make a plan first, in its own conversation, then trim step by step. The dispatcher echo tests below are one part of it.
 - **Canonicalize authors (bulk).** ISBNdb now gives some authors as "Last, First" and others (most English books, some German ones) as "First Last". `scan_lookup.py` joins them with ` / `; older rows use `,` without a space. All books need one name format and one separator, by formula in Excel or by script. Other format changes seen in November 2026: `language` as `deu` instead of `de`, `date_published` as `1990-01-01` instead of `1990`.
 - **Trim dispatcher echo tests.** Some tests in `test_query_core.py` re-check, via `query(seeded_db, name, ...)`, values the direct-function tests already check. The dispatcher's own job is routing, the number of parameters, the optional room filter and the unknown-name error; keep one test per kind of call and drop the repeats. Do it as its own step.

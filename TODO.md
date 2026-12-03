@@ -24,10 +24,11 @@
 ## Database on the NAS -- tags from the iPhones (before Christmas)
 
 - ~~**Step 0 and 1a: the server on the NAS, read-only.**~~ -- done 2026-11-30: `app_books.py` (moved from haddoapp) builds the books for the app; `make export-books` writes haddoapp's `books.json`; `server.py` (FastAPI, factory `create_app`, plain `def` endpoints) answers `GET /api/books` with `charset=utf-8`; `make serve` runs it on the Mac. On the NAS: `Dockerfile`, `compose.yaml`, `requirements-server.txt` (pinned), `make deploy-server`, the Container Manager project `haddolib` on port 8081, the database copy in `docker/haddolib/db/` mounted read-only. Setup and the rebuild routine: README section 6.2.
-- **Step 1b: haddoapp loads from the server.** nginx forwards `/api/` to `haddolib-server`; the app gets a switch between `books.json` and `/api/books`. Open decision: nginx joins the `haddolib` project (one `compose.yaml` for both containers, names resolve inside the project network) or reaches the server through the NAS address. Milestone: haddoapp reads from the NAS database.
+- ~~**Step 1b: haddoapp loads from the server.**~~ -- done 2026-12-03: nginx joined the Container Manager project `haddolib` (one `compose.yaml` for both containers, `depends_on` so the server starts first), its config moved here as `nginx/default.conf` (copied by `make deploy-server`) and passes `/api/` on to `haddolib-server`; haddoapp loads `api/books` (`?from=file` for `books.json`), reloads when it comes back to the front, and `make dev` passes `/api/` on to `make serve`. The containers' logs (Container Manager, Details -> Protokoll, newest lines at the top) show each request.
+- **Discussion first: what exactly pull and push do.** Before step 2: walk through both, with the cycle, the guards and where they are triggered (a `make` target or a button in `racks.xlsm`), until we agree on the workflow.
 - **Step 2: push, from the VM.** The live database (in the VM) replaces the NAS database in `docker/haddolib/db/`, with `make backup` first. Refused while the tag log holds entries not yet pulled (step 4).
 - **Step 3: the server writes tags.** An endpoint that sets a book's tags (reusing `tag_core.set_tags`), with a Pydantic model for the request. Each change also goes into the tag log: when, the book's natural key (`isbn13`, or the photo `cover_ref`), the tags before, the tags after. The tag log is append-only and survives a push. The NAS database is then mounted read-write. Tested on the Mac with `make serve` and `make dev`.
-- **Step 4: pull, into the live database.** Applies the tag log's new entries by natural key, like `make patch`: checks every entry first (local tags equal "tags before", the book exists), then applies all or nothing. `make backup` first. Works after a bootstrap, because the natural key survives it. The cycle: pull -> snapshot -> Excel -> bootstrap -> import (any number of parts) -> pull -> push.
+- **Step 4: pull, into the live database.** Applies the tag log's new entries by natural key, like `make patch`: checks every entry first (local tags equal "tags before", the book exists), then applies all or nothing. `make backup` first. Works after a bootstrap, because the natural key survives it. The cycle: pull -> snapshot -> Excel -> bootstrap -> import (any number of parts) -> pull -> push. Guards on the Excel side: `haddo_set_tags` refuses to write while the tag log holds entries not yet pulled, and also when the NAS cannot be reached; the bulk path (snapshot -> edit -> `make bootstrap` -> import) needs the same protection.
 - **Step 5: tag editing on haddoapp's book page.** In haddoapp. Milestone: my wife tags on her iPhone.
 - **Rebuild in one step.** Today a code change needs four clicks in Container Manager (README section 6.2). Options: `pull_policy: build` in `compose.yaml`, or SSH on the NAS (off today) for a `make` target. _Needs investigation_
 
@@ -62,6 +63,7 @@
 
 ## Pending -- import checks
 
+- **Test import.** A second button next to `Import.RunImport`: runs `haddo_import`'s checks on the sheet and writes the `rejected` file to `data/output/`, without changing the database. So the next batch of scanned books (about 500 by mid-December) can be tested while the server and the apps keep working with the current database, and then imported in one go.
 - **Duplicate location -- high priority.** Reject a row whose `room` / `space_label` / `bin_label` / `position` is already taken, by a book in the database or by an earlier row of the same import block. Nothing checks this today, and the schema has no unique constraint on the location. The current data has many doubtful `position` values, so first count the duplicates in the database.
 - **Remaining validators** (low priority): `invalid_isbn10`, and `isbn_pair_mismatch` (`isbn10_to_isbn13(isbn10) != isbn13`).
 - **Import block counted by column B.** The defined name of each import sheet counts its rows in column B (`room`). A row with an empty `room` shortens the block, and the last rows are silently left out. _Needs investigation_ (Excel side): count by a column that is never empty, or check the count against the sheet.
@@ -114,6 +116,7 @@
 
 ## Parked / Later
 
+- **The architecture, explained with a network diagram.** What runs where (Mac, VM, NAS, iPhone; Vite, nginx, FastAPI; the database copies) and how requests travel. In a conversation of its own, on the basis of the finished setup.
 - **Tag pruning** -- `haddo_prune_tags()` removes tags no book uses, called from VBA with a confirm dialog. Low urgency: unused tags show up in `haddo_tag_stats()` with count 0.
 - **Named handles** -- handles are random tokens today, which suits VBA subs. Readable names (`SHELF-01`, ...) only if handles are ever reused from sheet formulas.
 - **`.pre-commit-config.yaml`** -- Black and basic linting hooks, at a natural pause.

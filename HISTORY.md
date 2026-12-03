@@ -9,6 +9,7 @@
 
 ---
 
+- **2026-12-03:** haddoapp on the iPhone reads its books from the database on the NAS: nginx, now part of the `haddolib` project with its config in `nginx/default.conf`, passes `/api/` on to the server, and the containers' logs show every request on its way.
 - **2026-11-30:** The first server on the NAS: `haddolib-server` (FastAPI, built and run by Container Manager) answers `/api/books` from its own read-only copy of the database, and the iPhone read the whole library from it, umlauts included once the server said `charset=utf-8`.
 - **2026-11-30:** haddolib writes the app's books itself: `make export-books` puts `books.json` into haddoapp, and haddoapp becomes pure JavaScript. The first step towards a database on the NAS, where a small server will hand the same books to our iPhones.
 - **2026-11-29:** Scanning resumes, the new way: scan, fill in the scan sheet, one command, and the books are ready for Excel.

@@ -8,9 +8,9 @@
 
 ## 📍 Current Session Pointer
 
-**Where we are:** The database on the NAS has begun (2026-11-30). `haddolib` writes haddoapp's `books.json` (`make export-books`), and the server `haddolib-server` runs on the NAS in Container Manager: FastAPI, answering `GET /api/books` from its own read-only copy of the database (README sections 5.5 and 6.2). All tests green.
+**Where we are:** The database on the NAS serves the app (2026-12-03). The Container Manager project `haddolib` runs two containers: the server `haddolib-server` (FastAPI, `GET /api/books` from its own read-only copy of the database) and haddoapp's nginx, which passes `/api/` on to the server. haddoapp loads its books from there and reloads them each time it comes back to the front (README sections 5.5 and 6.2). All tests green.
 
-**What's next:** Tagging from the iPhones before Christmas, in the steps of `TODO.md`, _Database on the NAS_: first haddoapp loads its books from the server (step 1b). The plan to cut back complexity and the duplicate-location check wait until the tags work. haddoapp has its own pointer and a Christmas deadline.
+**What's next:** First a discussion of what exactly pull and push do, so that we agree on the workflow before anything is built. Then steps 2 to 5 of `TODO.md`, _Database on the NAS_, towards tagging from the iPhones before Christmas. The plan to cut back complexity and the duplicate-location check wait until the tags work. haddoapp has its own pointer and a Christmas deadline.
 
 ---
 

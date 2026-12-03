@@ -282,6 +282,20 @@ After the lookup, in `racks.xlsm`: review the covers, take photos, type in missi
 
 The `Makefile` works on both sides (Git Bash and GNU Make in the VM).
 
+Every way of seeing or working with the books uses one of three databases: the **live database** (in the VM), **haddoapp's database copy** (`data/haddolib-copy.db` in haddoapp's folder on the Mac) and the **NAS database** (`docker/haddolib/db/haddolib.db`):
+
+| Where | What you open | Goes through | Reads |
+|---|---|---|---|
+| VM | `racks.xlsm` (import, snapshot, tags form) | PyXLL | the live database |
+| Mac | `http://localhost:3000`, or `<Mac address>:3000` on the iPhone | Vite (`make dev` in haddoapp) -> FastAPI (`make serve`) | haddoapp's database copy |
+| Mac | the same, with `?from=file` | Vite | `public/books.json` in haddoapp (`make export-books`, from haddoapp's database copy) |
+| Mac | `http://localhost:8000/docs` | FastAPI directly (`make serve`) | haddoapp's database copy |
+| NAS | `<NAS address>:8080`, the home-screen app | nginx (container `haddoapp`) -> FastAPI (container `haddolib-server`) | the NAS database |
+| NAS | the same, with `?from=file` | nginx | `books.json` on the NAS (`make deploy` in haddoapp) |
+| NAS | `<NAS address>:8081/docs` | FastAPI directly | the NAS database |
+
+The copies are made by hand for now: live database -> haddoapp's database copy -> NAS database (section 6.2).
+
 ### 6.2 The database
 
 - The live database is `C:\SQLite\haddolib\haddolib.db`, on the VM's own disk (`DEFAULT_DB` in `database.py`). It is never in git.

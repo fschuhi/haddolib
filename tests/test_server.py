@@ -5,7 +5,8 @@ nothing on the way to JSON, and says the JSON is UTF-8 (without the charset,
 Safari garbles umlauts in the raw view); a pushed database is what the books
 are read from next, and something that is not a database is refused; a tag
 change is what the books show next, and each kind of refusal has its own
-status code; and it refuses to start without its database.
+status code; the tag log lists a change until a pull says it has applied it;
+and it refuses to start without its database.
 """
 
 import sqlite3
@@ -91,6 +92,20 @@ def test_put_book_tags_refuses_with_its_status_code(library_path, synopses_path,
     assert response.status_code == status_code
     book = next(book for book in client.get("/api/books").json() if book["book_id"] == 1)
     assert book["tags"] == ["Mathematik", "Physik"]
+
+
+def test_tag_log_lists_a_change_until_it_is_marked_as_pulled(library_path, synopses_path) -> None:
+    client = TestClient(create_app(library_path, synopses_path))
+    client.put("/api/book-tags", json={"isbn13": "9780000000002", "tags_before": ["Mathematik", "Physik"], "tags": []})
+
+    entries = client.get("/api/tag-log").json()
+    assert [(entry["entry_id"], entry["isbn13"], entry["tags_after"]) for entry in entries] == [
+        (1, "9780000000002", "")
+    ]
+
+    assert client.post("/api/tag-log/pulled", json={"up_to": 1}).json() == {"marked": 1}
+    assert client.get("/api/tag-log").json() == []
+    assert client.post("/api/tag-log/pulled", json={"up_to": 2}).status_code == 400
 
 
 def test_create_app_refuses_a_missing_database(tmp_path, synopses_path) -> None:

@@ -10,6 +10,9 @@ Public entry points:
   connect_with_tag_log(db_path) -- open the database with the tag log attached.
   set_tags_logged(conn, isbn13, cover_ref, tags_before, tags, now) -- set a
       book's tags and record the change in the tag log.
+  unpulled_entries(conn) -- the entries a pull has not applied yet.
+  mark_pulled(conn, up_to, now) -- record that a pull applied the entries up
+      to entry up_to.
 
 The tag log:
   A database file of its own, tag_log.db, next to the database. A push replaces
@@ -35,7 +38,7 @@ The check before writing:
   the write is refused (TagsChanged). Compared without regard to order or
   upper/lower case, because tag names match case-insensitively.
 
-Like tag_core.set_tags, set_tags_logged never commits -- the caller owns the
+Like tag_core.set_tags, set_tags_logged and mark_pulled never commit -- the caller owns the
 transaction, and commits or rolls back both files at once.
 """
 
@@ -44,6 +47,7 @@ from __future__ import annotations
 import sqlite3
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from haddolib.database import connect
 from haddolib.tag_core import set_tags
@@ -138,6 +142,34 @@ def set_tags_logged(
         ),
     )
     return stored
+
+
+def unpulled_entries(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    """The entries a pull has not applied yet (pulled_at empty), oldest first."""
+    rows = conn.execute(
+        "SELECT entry_id, logged_at, isbn13, cover_ref, tags_before, tags_after "
+        "FROM log.tag_log WHERE pulled_at IS NULL ORDER BY entry_id"
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def mark_pulled(conn: sqlite3.Connection, up_to: int, now: datetime) -> int:
+    """Set pulled_at for the entries up to entry up_to that have none yet.
+
+    Returns how many entries were marked. Raises ValueError if up_to is higher
+    than the last entry: entries written later would get those numbers and
+    would count as pulled before any pull had seen them.
+
+    Does NOT commit -- the caller owns the transaction.
+    """
+    last_entry_id = conn.execute("SELECT MAX(entry_id) FROM log.tag_log").fetchone()[0] or 0
+    if up_to > last_entry_id:
+        raise ValueError(f"The tag log ends at entry {last_entry_id}, not {up_to}")
+    cursor = conn.execute(
+        "UPDATE log.tag_log SET pulled_at = ? WHERE pulled_at IS NULL AND entry_id <= ?",
+        (now.isoformat(timespec="seconds"), up_to),
+    )
+    return cursor.rowcount
 
 
 def _find_book_id(conn: sqlite3.Connection, isbn13: str | None, cover_ref: str | None) -> int:

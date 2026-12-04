@@ -5,7 +5,9 @@ A FastAPI app that answers GET /api/books with the books as haddoapp sees
 them (app_books.read_books), read from a database opened read-only, and
 PUT /api/database, which replaces that database with the one sent by a push
 (push_core.replace_database), and PUT /api/book-tags, which sets a book's tags
-and records the change in the tag log (tag_log_core.set_tags_logged). On the NAS it runs in the Docker container
+and records the change in the tag log (tag_log_core.set_tags_logged). For the
+pull in the VM: GET /api/tag-log lists the log entries not yet pulled, and
+POST /api/tag-log/pulled records how far a pull got. On the NAS it runs in the Docker container
 haddolib-server; on the Mac `make serve` runs it. FastAPI also serves an
 interactive page at /docs that lists the endpoints and lets you try them.
 
@@ -21,10 +23,11 @@ Endpoints are plain `def`, never `async def`: sqlite3 is synchronous, and an
 async endpoint waiting for SQLite would block the whole server. FastAPI runs
 each request to a plain `def` endpoint in a thread of its own.
 
-The two endpoints that write share one lock, so a tag write and a push never
+The endpoints that write share one lock, so a tag write and a push never
 run at the same time: a tag write cannot land in a database that a push is
 replacing at that moment, and two pushes cannot write the same .new file.
-Reading (GET /api/books) needs no lock: it sees the old or the new database.
+Reading (GET /api/books, GET /api/tag-log) needs no lock: it sees the old or
+the new state.
 """
 
 from __future__ import annotations
@@ -43,7 +46,14 @@ from pydantic import BaseModel
 
 from haddolib.app_books import open_read_only, read_books
 from haddolib.push_core import replace_database
-from haddolib.tag_log_core import BookNotFound, TagsChanged, connect_with_tag_log, set_tags_logged
+from haddolib.tag_log_core import (
+    BookNotFound,
+    TagsChanged,
+    connect_with_tag_log,
+    mark_pulled,
+    set_tags_logged,
+    unpulled_entries,
+)
 
 
 class Utf8JSONResponse(JSONResponse):
@@ -69,6 +79,12 @@ class TagsChange(BaseModel):
     cover_ref: str | None = None
     tags_before: list[str]
     tags: list[str]
+
+
+class PulledUpTo(BaseModel):
+    """The request body of POST /api/tag-log/pulled: the last entry a pull applied."""
+
+    up_to: int
 
 
 def create_app(db_path: Path, synopses_path: Path) -> FastAPI:
@@ -141,6 +157,27 @@ def create_app(db_path: Path, synopses_path: Path) -> FastAPI:
             raise HTTPException(status_code=404, detail=str(error)) from error
         except TagsChanged as error:
             raise HTTPException(status_code=409, detail=str(error)) from error
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+
+    @app.get("/api/tag-log")
+    def tag_log() -> list[dict[str, Any]]:
+        """The tag log entries a pull has not applied yet, oldest first."""
+        with closing(connect_with_tag_log(db_path)) as connection:
+            return unpulled_entries(connection)
+
+    @app.post("/api/tag-log/pulled")
+    def tag_log_pulled(pulled: PulledUpTo) -> dict[str, int]:
+        """Record that a pull applied the entries up to entry up_to.
+
+        Answers with the number of entries marked. Refused with 400 if up_to is
+        higher than the last entry.
+        """
+        try:
+            with write_lock, closing(connect_with_tag_log(db_path)) as connection:
+                marked = mark_pulled(connection, pulled.up_to, datetime.now(timezone.utc))
+                connection.commit()
+                return {"marked": marked}
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
 

@@ -16,7 +16,9 @@ from haddolib.tag_log_core import (
     BookNotFound,
     TagsChanged,
     connect_with_tag_log,
+    mark_pulled,
     set_tags_logged,
+    unpulled_entries,
 )
 
 NOW = datetime(2026, 12, 24, 18, 0, 0)
@@ -95,3 +97,30 @@ def test_tag_change_and_log_entry_are_rolled_back_together(library_path) -> None
 
         assert _log_entries(conn) == []
         assert set_tags_logged(conn, None, PHOTO, [], ["Fotobuch"], NOW) == ["Fotobuch"]
+
+
+def test_unpulled_entries_until_mark_pulled(library_path) -> None:
+    with closing(connect_with_tag_log(library_path)) as conn:
+        set_tags_logged(conn, "9780000000002", None, ["Mathematik", "Physik"], ["Physik"], NOW)
+        set_tags_logged(conn, None, PHOTO, [], ["Fotobuch"], NOW)
+        conn.commit()
+        assert [entry["entry_id"] for entry in unpulled_entries(conn)] == [1, 2]
+
+        assert mark_pulled(conn, 1, NOW) == 1
+        conn.commit()
+        assert [entry["entry_id"] for entry in unpulled_entries(conn)] == [2]
+        assert _log_entries(conn)[0]["pulled_at"] == "2026-12-24T18:00:00"
+
+        # Entry 1 is marked already: only entry 2 is counted.
+        assert mark_pulled(conn, 2, NOW) == 1
+        assert unpulled_entries(conn) == []
+
+
+def test_mark_pulled_refuses_beyond_the_last_entry(library_path) -> None:
+    with closing(connect_with_tag_log(library_path)) as conn:
+        with pytest.raises(ValueError):
+            mark_pulled(conn, 1, NOW)  # the log is still empty
+
+        set_tags_logged(conn, None, PHOTO, [], ["Fotobuch"], NOW)
+        with pytest.raises(ValueError):
+            mark_pulled(conn, 2, NOW)

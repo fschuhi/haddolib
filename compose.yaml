@@ -12,9 +12,11 @@ services:
       HADDOLIB_DB: /data/db/haddolib.db
       HADDOLIB_SYNOPSES: /data/synopses
     volumes:
-      # The folders next to this one on the NAS, read-only. The db FOLDER, not
-      # the file: a newly copied haddolib.db is then seen without a restart.
-      - ../db:/data/db:ro
+      # The folders next to this one on the NAS. The db FOLDER, not the file: a
+      # newly pushed haddolib.db is then seen without a restart. db is writable,
+      # because a push (PUT /api/database) writes haddolib.db.new there and
+      # renames it; synopses stays read-only.
+      - ../db:/data/db
       - ../synopses:/data/synopses:ro
 
   # haddoapp, served by nginx: the same port, mounts and config as the container

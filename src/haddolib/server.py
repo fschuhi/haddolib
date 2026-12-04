@@ -2,10 +2,11 @@
 server.py -- The haddolib server: the database, reachable over the network.
 
 A FastAPI app that answers GET /api/books with the books as haddoapp sees
-them (app_books.read_books), read from a database opened read-only. On the NAS
-it runs in the Docker container haddolib-server; on the Mac `make serve` runs
-it. FastAPI also serves an interactive page at /docs that lists the endpoints
-and lets you try them.
+them (app_books.read_books), read from a database opened read-only, and
+PUT /api/database, which replaces that database with the one sent by a push
+(push_core.replace_database). On the NAS it runs in the Docker container
+haddolib-server; on the Mac `make serve` runs it. FastAPI also serves an
+interactive page at /docs that lists the endpoints and lets you try them.
 
 Two ways to build the app:
 
@@ -28,10 +29,11 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 
 from haddolib.app_books import open_read_only, read_books
+from haddolib.push_core import replace_database
 
 
 class Utf8JSONResponse(JSONResponse):
@@ -72,6 +74,19 @@ def create_app(db_path: Path, synopses_path: Path) -> FastAPI:
         # One connection per request, closed afterwards, as in pyxll_bridge.py.
         with closing(open_read_only(db_path)) as connection:
             return read_books(connection, synopses_path)
+
+    @app.put("/api/database")
+    def database(data: bytes = Body(media_type="application/octet-stream")) -> dict[str, int]:
+        """Replace the database with the one sent; answer with its number of books.
+
+        The request body is the database file itself, as raw bytes. A body that
+        is not a haddolib database is refused with 400, and the database stays
+        as it was.
+        """
+        try:
+            return {"books": replace_database(db_path, data)}
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
 
     return app
 

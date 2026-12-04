@@ -137,6 +137,9 @@ def read_books(
                 # Sorted by name, ignoring upper/lower case.
                 "tags": sorted(tags_by_book.get(book_id, []), key=str.casefold),
                 "cover_file": cover_file_from_ref(cover_ref),
+                # As stored: with isbn13, the natural key the app sends back
+                # when it sets the book's tags (tag_log_core.py).
+                "cover_ref": cover_ref,
                 "synopsis_file": synopsis_file_for(isbn13, synopses_path),
                 # Values as they are in the database, defaults included: the app
                 # decides which of them the book page shows.

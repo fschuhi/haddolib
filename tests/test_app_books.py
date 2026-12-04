@@ -94,6 +94,7 @@ def test_book_with_all_fields(books):
         "position": 2.0,
         "tags": ["Mathematik", "Physik"],
         "cover_file": "covers/1234567890.jpg",
+        "cover_ref": "https://images.isbndb.com/covers/1234567890.jpg",
         "synopsis_file": "synopses/9780000000002.txt",
         "book_note": "annotated",
         "book_status": "ready",
@@ -108,6 +109,7 @@ def test_own_photo_book_without_isbn(books):
     book = book_with_id(books, 2)
     assert book["isbn13"] is None
     assert book["cover_file"] == "photos/rack_01 2026-02-16 21.29.43.jpg"
+    assert book["cover_ref"] == "rack_01 2026-02-16 21.29.43.jpg"
     assert book["tags"] == []
 
 

@@ -98,7 +98,7 @@ A row is rejected with one of these reason codes: `non_numeric_value` (text in a
 
 All real logic -- `roster`, `roster_import`, `bridge_core`, `query_core`, `tag_core`, `snapshot_core`, `catalog`, `common`, `app_books` -- uses only the standard library and `sqlite3` (plus `openpyxl` for `common.write_xlsx`) and is tested on the Mac. `pyxll_bridge.py` only marshals values and opens and closes a connection per call. So the Windows VM only has to prove that marshalling works, not that logic works.
 
-`server.py` is a second thin shell, for the network: it calls `app_books.read_books` and opens and closes a read-only connection per request, and it hands a pushed database to `push_core.replace_database` (section 5.5).
+`server.py` is a second thin shell, for the network: it calls `app_books.read_books` and opens and closes a read-only connection per request, it hands a pushed database to `push_core.replace_database`, and it sets tags through `tag_log_core` (section 5.5).
 
 ## 4 The +/- cycle
 
@@ -180,6 +180,7 @@ haddolib writes haddoapp's `books.json`. `make export-books` (on the Mac) reads 
 | `position`         | number or null  | order within the box                                                                                    |
 | `tags`             | list of strings | sorted by name, ignoring upper/lower case; empty if no tags                                             |
 | `cover_file`       | string or null  | path of the cover image, relative to the app (see below)                                                |
+| `cover_ref`        | string or null  | as stored: a URL or a photo's file name; with `isbn13`, the key for setting tags                        |
 | `synopsis_file`    | string or null  | path of the synopsis, relative to the app, e.g. `synopses/9780000000002.txt`; null if the book has none |
 | `book_note`        | string or null  | free note on the book                                                                                   |
 | `book_status`      | string or null  | workflow state of the book, e.g. `ready`                                                                |
@@ -229,6 +230,10 @@ An invented example:
 The server (`server.py`, FastAPI) delivers the same list over the network: `GET /api/books` returns exactly what `read_books` returns. It reads its database and synopses folder from the environment variables `HADDOLIB_DB` and `HADDOLIB_SYNOPSES`, opens the database read-only for each request, and stops at start if either is missing. At start it prints the SQLite version (the schema's `STRICT` tables need 3.37 or newer). `make serve` runs it on the Mac against haddoapp's copy; `/docs` lists the endpoints and lets you try them.
 
 `PUT /api/database` is the receiving end of a push (section 6.2): the request body is the database file itself. `push_core.replace_database` writes it to `haddolib.db.new` next to the database, checks it (the first bytes of a SQLite file, SQLite's quick check, a `book` table) and only then renames it to `haddolib.db`, so a request sees either the old database or the new one, never a mix. The answer is `{"books": N}`; anything that is not a haddolib database is refused with 400, and the old database stays as it was.
+
+`PUT /api/book-tags` sets a book's tags (the app's way of tagging, from haddoapp's book page). The request names the book by its natural key, as the import does: `isbn13`, or for a book without an ISBN its `cover_ref`; never by `book_id`, which a bootstrap renumbers. It also carries `tags_before`, the tags the app showed, and `tags`, the tags the book should have: `{"isbn13": "9780000000002", "tags_before": ["Physik"], "tags": ["Physik", "Mathematik"]}`. The answer is `{"tags": [...]}`, the tags as stored (an existing tag keeps its first spelling). Refused with 404 if no book has the key, 409 if the book's tags are no longer `tags_before` (someone changed them meanwhile; the app should reload), 400 if a tag name contains a comma. `tag_log_core.set_tags_logged` writes the tags and an entry in the tag log in one transaction across both files (SQLite `ATTACH`).
+
+The tag log is `tag_log.db`, a database file of its own next to `haddolib.db`, with one table `tag_log`: `entry_id`, `logged_at` (UTC), `isbn13` or `cover_ref` (the key that found the book), `tags_before`, `tags_after` (comma-separated) and `pulled_at` (empty until a pull has applied the entry). For the pull: `GET /api/tag-log` lists the entries not yet pulled, oldest first, and `POST /api/tag-log/pulled` with `{"up_to": N}` marks the entries up to N as pulled (refused with 400 if N is beyond the last entry, so that no later entry counts as pulled before it exists). The endpoints that write share one lock, so a tag write never lands in a database that a push is replacing.
 
 ### 5.6 pdf-annotations
 
@@ -314,6 +319,7 @@ The NAS database gets the live database with `make push` in the VM (section 6.2)
   4. Projekt -> `haddolib` -> Aktion -> **Erstellen** (builds steps 1 to 8, then starts the container)
   5. Check: `curl -s -D - -o /dev/null http://<NAS address>:8081/api/books` shows the headers of the new server.
 - **Pushing the live database** (in the VM): `make push` runs `make backup`, copies the live database into memory with SQLite's backup API (Excel may stay open), sends it with `PUT /api/database` to `NAS_URL` and compares the server's book count with its own. `NAS_URL` is `http://192.168.178.137:8081`, the server itself: nginx on port 8080 refuses request bodies over 1 MB, and the database is about 2 MB. The folder `db` is mounted, not built into the image, so a push needs no rebuild; the server reads the new file with the next request.
+- **The tag log** `tag_log.db` (section 5.5) lives in the same folder `db`, created by the first tag write. A push replaces only `haddolib.db`, so the entries survive it and wait there until a pull.
 - **The VM reaches the server over HTTP,** never through the share: the NAS shares mounted in the Finder disappear from the VM now and then, and their drive letters change. With WireGuard (Njalla) switched on in the VM, its `AllowedIPs` must leave out the home network `192.168.178.0/24`. Njalla's own line, `0.0.0.0/1, 128.0.0.0/1`, sends every address into the tunnel, the NAS included: a `/1` route is more specific than the normal default route `/0`, so it wins. WireGuard cannot exclude a range, only list ranges, so the line in use lists every IPv4 range except the home network (it has to be computed again if the router ever hands out other addresses):
 
   ```

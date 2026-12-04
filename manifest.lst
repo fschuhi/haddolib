@@ -70,6 +70,7 @@ Dockerfile
 nginx/default.conf
 requirements-server.txt
 src/haddolib/push_core.py
+src/haddolib/push_db.py
 src/haddolib/server.py
 
 ### --- VBA macros for the bridge ---

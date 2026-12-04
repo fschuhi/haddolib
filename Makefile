@@ -39,7 +39,7 @@ SETUP_STAMP   = $(VENV_DIR)/.setup_stamp
 .PHONY: clean help
 .PHONY: showtree gentree filesdump filesdump-detailed
 .PHONY: bootstrap backup snapshot isbndb-lookup isbndb-search isbndb-query photo-analysis pdf-lst-to-queries isbndb-synopsis isbndb-synopsis-isbn13 scan-lookup
-.PHONY: export-books serve deploy-server
+.PHONY: export-books serve deploy-server push
 
 all: setup
 
@@ -141,6 +141,17 @@ deploy-server: ## Copy the server's files to the NAS (NAS_SERVER=...)
 		cmp -s "$$file" "$(NAS_SERVER)/$$file" || { echo "Not arrived: $$file - run make deploy-server again"; exit 1; }; \
 	done
 	@echo "Copied to $(NAS_SERVER). Rebuild the project in Container Manager."
+
+# --- Push (in the VM) ---
+# Sends the live database to the server on the NAS, which puts it in place of
+# its own database (PUT /api/database). make backup runs first; if it fails,
+# nothing is sent. NAS_URL is the server itself (port 8081), not nginx (8080):
+# nginx refuses uploads over 1 MB. Override it on the command line, e.g.
+#   make push NAS_URL=http://192.168.178.137:8081
+NAS_URL ?= http://192.168.178.137:8081
+
+push: $(SETUP_STAMP) backup ## Back up the live DB, then send it to the server on the NAS (NAS_URL=...)
+	$(RUN) tools/push_db.py --url "$(NAS_URL)"
 
 # --- Utilities ---
 

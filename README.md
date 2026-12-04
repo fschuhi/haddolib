@@ -98,7 +98,7 @@ A row is rejected with one of these reason codes: `non_numeric_value` (text in a
 
 All real logic -- `roster`, `roster_import`, `bridge_core`, `query_core`, `tag_core`, `snapshot_core`, `catalog`, `common`, `app_books` -- uses only the standard library and `sqlite3` (plus `openpyxl` for `common.write_xlsx`) and is tested on the Mac. `pyxll_bridge.py` only marshals values and opens and closes a connection per call. So the Windows VM only has to prove that marshalling works, not that logic works.
 
-`server.py` is a second thin shell, for the network: it calls `app_books.read_books` and opens and closes a read-only connection per request (section 5.5).
+`server.py` is a second thin shell, for the network: it calls `app_books.read_books` and opens and closes a read-only connection per request, and it hands a pushed database to `push_core.replace_database` (section 5.5).
 
 ## 4 The +/- cycle
 
@@ -228,6 +228,8 @@ An invented example:
 
 The server (`server.py`, FastAPI) delivers the same list over the network: `GET /api/books` returns exactly what `read_books` returns. It reads its database and synopses folder from the environment variables `HADDOLIB_DB` and `HADDOLIB_SYNOPSES`, opens the database read-only for each request, and stops at start if either is missing. At start it prints the SQLite version (the schema's `STRICT` tables need 3.37 or newer). `make serve` runs it on the Mac against haddoapp's copy; `/docs` lists the endpoints and lets you try them.
 
+`PUT /api/database` is the receiving end of a push (section 6.2): the request body is the database file itself. `push_core.replace_database` writes it to `haddolib.db.new` next to the database, checks it (the first bytes of a SQLite file, SQLite's quick check, a `book` table) and only then renames it to `haddolib.db`, so a request sees either the old database or the new one, never a mix. The answer is `{"books": N}`; anything that is not a haddolib database is refused with 400, and the old database stays as it was.
+
 ### 5.6 pdf-annotations
 
 `pdf-annotations` manages a library of PDFs named `(Author[+Author...] YYYY[a]) Title.pdf`. haddolib fetches their synopses from ISBNdb:
@@ -294,7 +296,7 @@ Every way of seeing or working with the books uses one of three databases: the *
 | NAS | the same, with `?from=file` | nginx | `books.json` on the NAS (`make deploy` in haddoapp) |
 | NAS | `<NAS address>:8081/docs` | FastAPI directly | the NAS database |
 
-The copies are made by hand for now: live database -> haddoapp's database copy -> NAS database (section 6.2).
+The NAS database gets the live database with `make push` in the VM (section 6.2). haddoapp's database copy is still made by hand.
 
 ### 6.2 The database
 
@@ -302,16 +304,23 @@ The copies are made by hand for now: live database -> haddoapp's database copy -
 - Every connection is opened through `database.connect`: foreign keys on, rollback journal (`DELETE`), rows readable by column name.
 - `make backup` copies it with SQLite's backup API into a timestamped folder under `Y:\Projects\haddolib\bak` and `X:\SQLite-bak\haddolib`.
 - Tests use a fresh in-memory database per test (`empty_db` in `tests/conftest.py`).
-- **The server on the NAS** (section 5.5) runs in the Docker container `haddolib-server`, built from `Dockerfile` and `compose.yaml` in the repo root. In the shared folder `docker` it uses `haddolib/server/` (the files `make deploy-server` copies there; the project folder in Container Manager), `haddolib/db/` (its own copy of the database, `haddolib.db`) and `haddolib/synopses/`. The last two are mounted read-only; the server answers on port 8081. `requirements-server.txt` pins its libraries to the versions on the Mac.
+- **The server on the NAS** (section 5.5) runs in the Docker container `haddolib-server`, built from `Dockerfile` and `compose.yaml` in the repo root. In the shared folder `docker` it uses `haddolib/server/` (the files `make deploy-server` copies there; the project folder in Container Manager), `haddolib/db/` (its own copy of the database, `haddolib.db`) and `haddolib/synopses/`. `db` is mounted read-write, because a push writes there; `synopses` is mounted read-only. The server answers on port 8081. `requirements-server.txt` pins its libraries to the versions on the Mac.
 - **haddoapp's nginx container** `haddoapp` (port 8080) belongs to the same project, so it reaches the server by its name. `compose.yaml` gives it read-only mounts: `docker/haddoapp` (the app), `haddolib/covers`, `haddolib/photos` and `haddolib/synopses` inside it, and its config `nginx/default.conf` (from this repo, copied to `server/nginx/` by `make deploy-server`). nginx serves the app's files and passes every request for `/api/` on to `haddolib-server`, so the app reaches the server at `http://<NAS address>:8080/api/...`. The server starts first (`depends_on`), because nginx looks up its name when it starts. Its image `nginx` is downloaded, not built. FastAPI's `/docs` page is not under `/api/` and stays reachable directly on port 8081.
-- **Setting up the server, the first time:** in `docker/haddolib/`, create the folders `server` and `db`; copy the database copy to `db/haddolib.db` (Excel closed, no `-journal` file next to it); `make deploy-server`; in Container Manager, Projekt -> Erstellen, name `haddolib`, path `docker/haddolib/server`, with the existing `compose.yaml`, no Web Station portal. The first build downloads the Python image and the libraries.
+- **Setting up the server, the first time:** in `docker/haddolib/`, create the folders `server` and `db`; copy the database copy to `db/haddolib.db` (Excel closed, no `-journal` file next to it); `make deploy-server`; in Container Manager, Projekt -> Erstellen, name `haddolib`, path `docker/haddolib/server`, with the existing `compose.yaml`, no Web Station portal. The first build downloads the Python image and the libraries. The server does not start without a database, so this first copy is made by hand; from then on, `make push` replaces it.
 - **Rebuilding the server after a code change.** The code is copied into the image when it is built. "Neustart" restarts the old image, and "Erstellen" builds only if the project has no image. So, in this order:
   1. `make deploy-server`
   2. Container Manager: Projekt -> `haddolib` -> Aktion -> **Bereinigen** (removes the project's container and network, keeps the image)
   3. Image -> delete **`haddolib-haddolib-server`** (leave `python` and `nginx` alone)
   4. Projekt -> `haddolib` -> Aktion -> **Erstellen** (builds steps 1 to 8, then starts the container)
   5. Check: `curl -s -D - -o /dev/null http://<NAS address>:8081/api/books` shows the headers of the new server.
-- **A new database copy** in `docker/haddolib/db/` needs none of this: the folder is mounted, not built into the image, so the server reads the new file with the next request.
+- **Pushing the live database** (in the VM): `make push` runs `make backup`, copies the live database into memory with SQLite's backup API (Excel may stay open), sends it with `PUT /api/database` to `NAS_URL` and compares the server's book count with its own. `NAS_URL` is `http://192.168.178.137:8081`, the server itself: nginx on port 8080 refuses request bodies over 1 MB, and the database is about 2 MB. The folder `db` is mounted, not built into the image, so a push needs no rebuild; the server reads the new file with the next request.
+- **The VM reaches the server over HTTP,** never through the share: the NAS shares mounted in the Finder disappear from the VM now and then, and their drive letters change. With WireGuard (Njalla) switched on in the VM, its `AllowedIPs` must leave out the home network `192.168.178.0/24`. Njalla's own line, `0.0.0.0/1, 128.0.0.0/1`, sends every address into the tunnel, the NAS included: a `/1` route is more specific than the normal default route `/0`, so it wins. WireGuard cannot exclude a range, only list ranges, so the line in use lists every IPv4 range except the home network (it has to be computed again if the router ever hands out other addresses):
+
+  ```
+  AllowedIPs = 0.0.0.0/1, 128.0.0.0/2, 192.0.0.0/9, 192.128.0.0/11, 192.160.0.0/13, 192.168.0.0/17, 192.168.128.0/19, 192.168.160.0/20, 192.168.176.0/23, 192.168.179.0/24, 192.168.180.0/22, 192.168.184.0/21, 192.168.192.0/18, 192.169.0.0/16, 192.170.0.0/15, 192.172.0.0/14, 192.176.0.0/12, 192.192.0.0/10, 193.0.0.0/8, 194.0.0.0/7, 196.0.0.0/6, 200.0.0.0/5, 208.0.0.0/4, 224.0.0.0/3, ::/1, 8000::/1
+  ```
+
+  To see which way a packet to the NAS takes, run `Find-NetRoute -RemoteIPAddress 192.168.178.137` in PowerShell in the VM: `InterfaceAlias` `Ethernet` is right, `wg-njalla` is wrong.
 
 ### 6.3 Make targets
 
@@ -327,6 +336,7 @@ The copies are made by hand for now: live database -> haddoapp's database copy -
 - **`make export-books`** -- haddoapp's `books.json`, from its database copy (section 5.5).
 - **`make serve`** -- the server on the Mac at `http://localhost:8000`, against the same copy (section 5.5).
 - **`make deploy-server`** -- copy the server's files to `docker/haddolib/server/` on the NAS (section 6.2); then rebuild the project in Container Manager.
+- **`make push`** -- in the VM: back up the live database, then send it to the server on the NAS (section 6.2).
 - **`make help`** lists all targets.
 
 `scripts/openlibrary_lookup.py` (ISBN lookup through Open Library, the first provider) has no make target.

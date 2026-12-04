@@ -70,7 +70,6 @@ Dockerfile
 nginx/default.conf
 requirements-server.txt
 src/haddolib/push_core.py
-src/haddolib/push_db.py
 src/haddolib/server.py
 
 ### --- VBA macros for the bridge ---
@@ -122,6 +121,7 @@ tools/backup_db.py
 tools/bootstrap_db.py
 #tools/concat_files.py
 #tools/control_sheet.py
+tools/push_db.py
 tools/write_snapshot.py
 
 ### --- Raw scan data, example, generated from Barcode scanner, 00-14, not tracked in git ---

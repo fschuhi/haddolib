@@ -1,0 +1,174 @@
+"""
+tag_log_core.py -- Tag writes from outside Excel, each one recorded in the tag log.
+
+The server on the NAS sets a book's tags when the app asks it to. Every such
+change is also written to the tag log, so that a pull can later apply it to the
+live database in the VM. No PyXLL, no FastAPI -- testable on the Mac.
+
+Public entry points:
+
+  connect_with_tag_log(db_path) -- open the database with the tag log attached.
+  set_tags_logged(conn, isbn13, cover_ref, tags_before, tags, now) -- set a
+      book's tags and record the change in the tag log.
+
+The tag log:
+  A database file of its own, tag_log.db, next to the database. A push replaces
+  haddolib.db but never touches tag_log.db, so no entry is lost by a push.
+  SQLite attaches it to the connection under the name "log" (ATTACH), so one
+  transaction covers both files: the tag change and its log entry are committed
+  together, or neither is. That needs a rollback journal (DELETE mode) in both
+  files; with WAL, SQLite does not promise this.
+
+Finding the book -- by its natural key, as the import does (roster_import.py):
+  The app sends the book's isbn13, and its cover_ref for a book without one.
+  book_id is not used: a bootstrap and re-import gives every book a new
+  book_id, so an app that has not reloaded could send a book_id that now
+  belongs to another book. The ISBN and the photo name survive a bootstrap.
+
+  - isbn13 given -> the book with that isbn13 (cover_ref is ignored).
+  - no isbn13    -> the book without an isbn13 whose preferred cover has that
+                    cover_ref (the photo of the book).
+
+The check before writing:
+  The app also sends the tags it showed (tags_before). If the book's tags in
+  the database are different, someone else changed them in the meantime, and
+  the write is refused (TagsChanged). Compared without regard to order or
+  upper/lower case, because tag names match case-insensitively.
+
+Like tag_core.set_tags, set_tags_logged never commits -- the caller owns the
+transaction, and commits or rolls back both files at once.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+
+from haddolib.database import connect
+from haddolib.tag_core import set_tags
+
+TAG_LOG_FILE_NAME = "tag_log.db"
+
+# Created on the first connection, when tag_log.db does not exist yet.
+# Tags are stored comma-separated, as everywhere else in haddolib (the import,
+# the snapshot): "Mathematik, Physik". pulled_at stays NULL until a pull has
+# applied the entry to the live database.
+TAG_LOG_SCHEMA = """
+CREATE TABLE IF NOT EXISTS log.tag_log (
+    entry_id     INTEGER PRIMARY KEY,
+    logged_at    TEXT NOT NULL,
+    isbn13       TEXT,
+    cover_ref    TEXT,
+    tags_before  TEXT NOT NULL,
+    tags_after   TEXT NOT NULL,
+    pulled_at    TEXT
+) STRICT;
+"""
+
+
+class BookNotFound(Exception):
+    """No book (or more than one) matches the natural key."""
+
+
+class TagsChanged(Exception):
+    """The book's tags are no longer the tags the app showed."""
+
+
+def connect_with_tag_log(db_path: Path) -> sqlite3.Connection:
+    """Open the database at db_path with tag_log.db next to it attached as "log".
+
+    The connection comes from database.connect, so the connection contract
+    applies (foreign keys on, DELETE journal, rows by column name). tag_log.db
+    and its table are created if they do not exist yet.
+    """
+    connection = connect(str(db_path))
+    log_path = db_path.with_name(TAG_LOG_FILE_NAME)
+    connection.execute("ATTACH DATABASE ? AS log", (str(log_path),))
+    # database.connect sets the journal mode of the main file only; the
+    # attached file needs it too, for the commit across both files.
+    connection.execute("PRAGMA log.journal_mode = DELETE")
+    connection.executescript(TAG_LOG_SCHEMA)
+    return connection
+
+
+def set_tags_logged(
+    conn: sqlite3.Connection,
+    isbn13: str | None,
+    cover_ref: str | None,
+    tags_before: list[str],
+    tags: list[str],
+    now: datetime,
+) -> list[str]:
+    """Set the tags of the book with this natural key, and log the change.
+
+    conn must come from connect_with_tag_log. Returns the book's tags as now
+    stored, sorted like the app sorts them: an existing tag keeps its first
+    spelling, so "physik" is stored as "Physik" if that tag exists.
+
+    Raises:
+      ValueError   -- a tag name contains a comma (tags are stored comma-separated).
+      BookNotFound -- no book, or more than one, has this natural key.
+      TagsChanged  -- the book's tags are not tags_before.
+
+    Does NOT commit -- the caller owns the transaction.
+    """
+    for name in tags:
+        if "," in name:
+            raise ValueError(f"Tag name contains a comma: {name!r}")
+
+    book_id = _find_book_id(conn, isbn13, cover_ref)
+
+    current = _book_tags(conn, book_id)
+    if _sorted_tags(current) != _sorted_tags(tags_before):
+        raise TagsChanged(f"The book's tags are now: {', '.join(current) or '(none)'}")
+
+    set_tags(conn, book_id, ", ".join(tags))
+    stored = _book_tags(conn, book_id)
+
+    # The key as it was used to find the book: isbn13, or else cover_ref.
+    conn.execute(
+        "INSERT INTO log.tag_log (logged_at, isbn13, cover_ref, tags_before, tags_after) VALUES (?, ?, ?, ?, ?)",
+        (
+            now.isoformat(timespec="seconds"),
+            isbn13 if isbn13 else None,
+            None if isbn13 else cover_ref,
+            ", ".join(current),
+            ", ".join(stored),
+        ),
+    )
+    return stored
+
+
+def _find_book_id(conn: sqlite3.Connection, isbn13: str | None, cover_ref: str | None) -> int:
+    """The book_id for the natural key; raises BookNotFound unless exactly one book matches."""
+    if isbn13:
+        rows = conn.execute("SELECT book_id FROM book WHERE isbn13 = ?", (isbn13,)).fetchall()
+        key = f"isbn13 {isbn13}"
+    elif cover_ref:
+        rows = conn.execute(
+            "SELECT book_id FROM book_current WHERE isbn13 IS NULL AND cover_ref = ?",
+            (cover_ref,),
+        ).fetchall()
+        key = f"cover_ref {cover_ref}"
+    else:
+        raise BookNotFound("Neither isbn13 nor cover_ref given")
+
+    if len(rows) != 1:
+        raise BookNotFound(f"{len(rows)} books with {key}")
+    return rows[0]["book_id"]
+
+
+def _book_tags(conn: sqlite3.Connection, book_id: int) -> list[str]:
+    """The book's tags, sorted by name without regard to upper/lower case (as in the app)."""
+    rows = conn.execute(
+        "SELECT t.name FROM book_tag bt JOIN tag t ON t.tag_id = bt.tag_id "
+        "WHERE bt.book_id = ? ORDER BY t.name COLLATE NOCASE",
+        (book_id,),
+    ).fetchall()
+    return [row["name"] for row in rows]
+
+
+def _sorted_tags(tags: list[str]) -> list[str]:
+    """Tags in a form that compares without regard to order and upper/lower case."""
+    return sorted(name.strip().casefold() for name in tags)

@@ -71,6 +71,7 @@ nginx/default.conf
 requirements-server.txt
 src/haddolib/push_core.py
 src/haddolib/server.py
+src/haddolib/tag_log_core.py
 
 ### --- VBA macros for the bridge ---
 bas/clDataSheet.cls
@@ -115,6 +116,7 @@ tests/test_query_core.py
 tests/test_scan_lookup.py
 tests/test_server.py
 #tests/test_tag_core.py
+tests/test_tag_log_core.py
 
 ### --- DevOps tools ---
 tools/backup_db.py

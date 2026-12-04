@@ -4,7 +4,8 @@ server.py -- The haddolib server: the database, reachable over the network.
 A FastAPI app that answers GET /api/books with the books as haddoapp sees
 them (app_books.read_books), read from a database opened read-only, and
 PUT /api/database, which replaces that database with the one sent by a push
-(push_core.replace_database). On the NAS it runs in the Docker container
+(push_core.replace_database), and PUT /api/book-tags, which sets a book's tags
+and records the change in the tag log (tag_log_core.set_tags_logged). On the NAS it runs in the Docker container
 haddolib-server; on the Mac `make serve` runs it. FastAPI also serves an
 interactive page at /docs that lists the endpoints and lets you try them.
 
@@ -19,21 +20,30 @@ Two ways to build the app:
 Endpoints are plain `def`, never `async def`: sqlite3 is synchronous, and an
 async endpoint waiting for SQLite would block the whole server. FastAPI runs
 each request to a plain `def` endpoint in a thread of its own.
+
+The two endpoints that write share one lock, so a tag write and a push never
+run at the same time: a tag write cannot land in a database that a push is
+replacing at that moment, and two pushes cannot write the same .new file.
+Reading (GET /api/books) needs no lock: it sees the old or the new database.
 """
 
 from __future__ import annotations
 
 import os
 import sqlite3
+import threading
 from contextlib import closing
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 
 from haddolib.app_books import open_read_only, read_books
 from haddolib.push_core import replace_database
+from haddolib.tag_log_core import BookNotFound, TagsChanged, connect_with_tag_log, set_tags_logged
 
 
 class Utf8JSONResponse(JSONResponse):
@@ -45,6 +55,20 @@ class Utf8JSONResponse(JSONResponse):
     """
 
     media_type = "application/json; charset=utf-8"
+
+
+class TagsChange(BaseModel):
+    """The request body of PUT /api/book-tags.
+
+    The book is given by its natural key, as in books.json: isbn13, or for a
+    book without an ISBN its cover_ref. tags_before are the tags the app showed;
+    tags are the tags the book should have from now on.
+    """
+
+    isbn13: str | None = None
+    cover_ref: str | None = None
+    tags_before: list[str]
+    tags: list[str]
 
 
 def create_app(db_path: Path, synopses_path: Path) -> FastAPI:
@@ -68,6 +92,9 @@ def create_app(db_path: Path, synopses_path: Path) -> FastAPI:
 
     app = FastAPI(title="haddolib", default_response_class=Utf8JSONResponse)
 
+    # Shared by the endpoints that write (see the module docstring).
+    write_lock = threading.Lock()
+
     @app.get("/api/books")
     def books() -> list[dict[str, Any]]:
         """All books as haddoapp sees them, in shelf order (as in books.json)."""
@@ -84,7 +111,36 @@ def create_app(db_path: Path, synopses_path: Path) -> FastAPI:
         as it was.
         """
         try:
-            return {"books": replace_database(db_path, data)}
+            with write_lock:
+                return {"books": replace_database(db_path, data)}
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+
+    @app.put("/api/book-tags")
+    def book_tags(change: TagsChange) -> dict[str, list[str]]:
+        """Set a book's tags and record the change in the tag log.
+
+        Answers with the book's tags as now stored (an existing tag keeps its
+        first spelling). Refused with 404 if no book has the natural key, 409 if
+        the book's tags are no longer tags_before (the app should reload), 400
+        if a tag name contains a comma.
+        """
+        try:
+            with write_lock, closing(connect_with_tag_log(db_path)) as connection:
+                # In UTC with its offset, so the time is unambiguous whatever
+                # time zone the container runs in.
+                now = datetime.now(timezone.utc)
+                tags = set_tags_logged(
+                    connection, change.isbn13, change.cover_ref, change.tags_before, change.tags, now
+                )
+                # One commit for both files: the tags and their log entry.
+                # Without it (an error above), closing the connection discards both.
+                connection.commit()
+                return {"tags": tags}
+        except BookNotFound as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        except TagsChanged as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error
 

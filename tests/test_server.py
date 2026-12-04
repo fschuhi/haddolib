@@ -3,8 +3,9 @@
 One test per real trap: the server adds nothing to read_books and loses
 nothing on the way to JSON, and says the JSON is UTF-8 (without the charset,
 Safari garbles umlauts in the raw view); a pushed database is what the books
-are read from next, and something that is not a database is refused; and it
-refuses to start without its database.
+are read from next, and something that is not a database is refused; a tag
+change is what the books show next, and each kind of refusal has its own
+status code; and it refuses to start without its database.
 """
 
 import sqlite3
@@ -55,6 +56,41 @@ def test_put_database_refuses_what_is_not_a_database(library_path, synopses_path
 
     assert response.status_code == 400
     assert len(client.get("/api/books").json()) == 3
+
+
+def test_put_book_tags_changes_what_api_books_returns(library_path, synopses_path) -> None:
+    client = TestClient(create_app(library_path, synopses_path))
+    change = {"isbn13": "9780000000002", "tags_before": ["Mathematik", "Physik"], "tags": ["physik", "Weihnachten"]}
+
+    response = client.put("/api/book-tags", json=change)
+
+    assert response.status_code == 200
+    assert response.json() == {"tags": ["Physik", "Weihnachten"]}
+    book = next(book for book in client.get("/api/books").json() if book["book_id"] == 1)
+    assert book["tags"] == ["Physik", "Weihnachten"]
+    assert library_path.with_name("tag_log.db").exists()
+
+
+@pytest.mark.parametrize(
+    ("change", "status_code"),
+    [
+        pytest.param({"isbn13": "9789999999999", "tags_before": [], "tags": ["Neu"]}, 404, id="unknown_book"),
+        pytest.param({"isbn13": "9780000000002", "tags_before": ["Physik"], "tags": ["Neu"]}, 409, id="tags_changed"),
+        pytest.param(
+            {"cover_ref": "rack_01 2026-02-16 21.29.43.jpg", "tags_before": [], "tags": ["Krimi, Klassiker"]},
+            400,
+            id="comma_in_tag",
+        ),
+    ],
+)
+def test_put_book_tags_refuses_with_its_status_code(library_path, synopses_path, change, status_code) -> None:
+    client = TestClient(create_app(library_path, synopses_path))
+
+    response = client.put("/api/book-tags", json=change)
+
+    assert response.status_code == status_code
+    book = next(book for book in client.get("/api/books").json() if book["book_id"] == 1)
+    assert book["tags"] == ["Mathematik", "Physik"]
 
 
 def test_create_app_refuses_a_missing_database(tmp_path, synopses_path) -> None:

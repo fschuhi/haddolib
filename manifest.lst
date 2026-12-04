@@ -69,6 +69,7 @@ compose.yaml
 Dockerfile
 nginx/default.conf
 requirements-server.txt
+src/haddolib/push_core.py
 src/haddolib/server.py
 
 ### --- VBA macros for the bridge ---
@@ -106,6 +107,7 @@ tests/test_app_books.py
 #tests/test_snapshot_core.py
 #tests/test_isbndb_utils.py
 #tests/test_pdf_lst_to_queries.py
+tests/test_push_core.py
 #tests/test_default_schema.py
 tests/test_query_core.py
 #tests/test_roster.py

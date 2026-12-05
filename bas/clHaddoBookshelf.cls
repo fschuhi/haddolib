@@ -92,16 +92,38 @@ Sub HandleShapeClicked(rTarget As Range)
     
     Debug.Assert iRow > 0
     
+    ' The handle is a snapshot from when the shelf was loaded; a make sync since
+    ' then may have pulled tags into the live database. Refresh it, so the dialog
+    ' starts from the tags the database has now. The refresh keeps the row order,
+    ' so iRow stays valid.
+    Application.Run "haddo_refresh_handle", m_sHaddoHandle
+    
     ' we use global variable to communicate to and from the tags form
     Dim frm As New UserFormTags
     With frm
         .Tags = GetHaddoBooksFieldInRow(m_sHaddoHandle, COL_tags, iRow)
+        Dim sTagsBefore As String: sTagsBefore = .Tags
         .Caption = "Book ID: " & sVisualBookID
         .Show
         
+        ' Unchanged (e.g. the dialog was just closed): nothing to save, and no
+        ' need to ask the NAS.
+        If .Tags = sTagsBefore Then
+            Unload frm
+            Exit Sub
+        End If
+        
         Dim iBookID As Integer: iBookID = GetHaddoBooksFieldInRow(m_sHaddoHandle, COL_book_id, iRow)
         ' writes to database, but m_sHaddoHandle snapshot unchanged!
-        SetHaddoTags iBookID, .Tags
+        ' The answer is "ok", or a message starting with "Tags NOT saved:" (tag
+        ' changes on the NAS not yet pulled, or the NAS not reachable); then the
+        ' database and the sheet stay as they were.
+        Dim sResult As String: sResult = SetHaddoTags(iBookID, .Tags)
+        If sResult <> "ok" Then
+            MsgBox sResult, vbExclamation, "Tags not saved"
+            Unload frm
+            Exit Sub
+        End If
         Application.Run "haddo_refresh_handle", m_sHaddoHandle
         
         ' in the past we didn't have the problem, because stored database (on "Protocol") and row
@@ -153,15 +175,15 @@ Public Sub DisplayBooks()
             .Value2 = sVisualBookID
         End With
         
-        Dim sRack As String: sRack = GetHaddoBooksFieldInRow(m_sHaddoHandle, COL_space_label, iRow)
-        Dim sBin As String: sBin = GetHaddoBooksFieldInRow(m_sHaddoHandle, COL_bin_label, iRow)
+        Dim sSpaceLabel As String: sSpaceLabel = GetHaddoBooksFieldInRow(m_sHaddoHandle, COL_space_label, iRow)
+        Dim sBinLabel As String: sBinLabel = GetHaddoBooksFieldInRow(m_sHaddoHandle, COL_bin_label, iRow)
         Dim sPosition As String: sPosition = GetHaddoBooksFieldInRow(m_sHaddoHandle, COL_position, iRow)
-        Dim sRackBin As String: sRackBin = FS("# / # (#)", RegMatch(sRack, "[0-9]+", 0), RegMatch(sBin, "[0-9]+", 0), sPosition)
+        Dim sSpaceBin As String: sSpaceBin = FS("# / # (#)", RegMatch(sSpaceLabel, "[0-9]+", 0), RegMatch(sBinLabel, "[0-9]+", 0), sPosition)
         With rAnchor.Offset(N_CoverHeightInRows, 1)
             .NumberFormat = "@"
             .Font.Color = BLACK
             .Font.Size = 6
-            .Value2 = sRackBin
+            .Value2 = sSpaceBin
         End With
         
         ' show tags

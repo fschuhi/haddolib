@@ -94,7 +94,7 @@ Data reaches the database only through PyXLL crossings.
 
 A row is rejected with one of these reason codes: `non_numeric_value` (text in a numeric column, checked before mapping), `invalid_isbn13` (wrong check digit), `duplicate_isbn13`, `duplicate_photo`, `no_key` (neither ISBN nor photo), `status_blank` and `incomplete_location` (a bin without a space, or a space without a room). Each check is a small function; adding one means appending a function and a test.
 
-**Crossing 2, tag management,** is dialog-driven: `tag_core.set_tags` replaces all tags of a book (unknown tags are created); `haddo_set_tags` commits it, and `haddo_refresh_handle` reloads the books behind a handle so the bookshelf shows the change.
+**Crossing 2, tag management,** is dialog-driven: `tag_core.set_tags` replaces all tags of a book (unknown tags are created); `haddo_set_tags` commits it, and `haddo_refresh_handle` reloads the books behind a handle so the bookshelf shows the change. Before writing, `haddo_set_tags` asks the server on the NAS (`NAS_URL` in `database.py`) for tag changes not yet pulled; if there are any, or the server cannot be reached, nothing is written and the bookshelf shows a message ("Tags NOT saved: ..."). The bookshelf refreshes its handle before it opens the tag dialog, so the dialog starts from the tags the database has now, e.g. after a `make sync`.
 
 ### 3.5 Pure core, thin PyXLL
 
@@ -115,7 +115,7 @@ Corrections to the library are made in Excel, and the database is rebuilt from t
 7. Press "import" on the "-" sheet, then on the "+" sheet.
 8. `make snapshot` again -- the start of the next cycle.
 
-**When `make bootstrap` refuses** because tag changes on the NAS are not yet pulled (set through the server, e.g. on the phone, after the snapshot of step 1): the sheets do not have these tags, so the rebuilt database would lose them. The way on: (1) `make pull`, which lists the books whose tags it changed; (2) `make snapshot`, a new snapshot, on a second sheet; (3) carry the pulled tags over to the sheet you work on; (4) `make bootstrap`; (5) import. It also refuses when the server cannot be reached.
+**When `make bootstrap` refuses** because tag changes on the NAS are not yet pulled (set through the server, e.g. on the phone, after the snapshot of step 1): the sheets do not have these tags, so the rebuilt database would lose them. The way on: (1) `make pull`, which lists the books whose tags it changed; (2) `make snapshot`, a new snapshot, on a second sheet; (3) carry the pulled tags over to the sheet you work on; (4) `make bootstrap`; (5) import; (6) `make push`, which sends the live database to the NAS. It also refuses when the server cannot be reached.
 
 Each import sheet is a copy of an earlier one, so it already has its "import" button and a defined name for the import block:
 

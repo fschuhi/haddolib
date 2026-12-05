@@ -50,6 +50,11 @@ from pathlib import Path
 # and leaves room should haddolib ever grow a second database.
 DEFAULT_DB = r"C:\SQLite\haddolib\haddolib.db"
 
+# The server on the NAS (README section 6.2). Excel's tag dialog asks it for tag
+# changes not yet pulled before writing (pyxll_bridge.haddo_set_tags). The
+# Makefile has the same address as NAS_URL, for push, pull and bootstrap.
+NAS_URL = "http://192.168.178.137:8081"
+
 # Default location of the schema DDL, resolved relative to THIS module so it
 # works regardless of the current working directory.
 #   src/haddolib/database.py  ->  .parent = haddolib/  ->  .parent = src/  ->  .parent = repo root

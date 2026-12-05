@@ -41,7 +41,8 @@ PULL_FIRST = """\
         2. make snapshot   -- a new snapshot, on a second sheet
         3. carry the pulled tags over to the sheet you work on
         4. make bootstrap
-        5. import (the button in Excel)"""
+        5. import (the button in Excel)
+        6. make push       -- sends the live database to the NAS"""
 
 
 def main() -> None:

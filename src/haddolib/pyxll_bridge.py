@@ -46,11 +46,12 @@ Handle catalog:
 from datetime import datetime
 from pathlib import Path
 
+import requests
 from pyxll import xl_func, xl_macro
 
 from haddolib.bridge_core import run_import
 from haddolib.catalog import HandleCatalog
-from haddolib.database import connect
+from haddolib.database import NAS_URL, connect
 from haddolib.query_core import (
     query,
     books_by_bin,
@@ -255,8 +256,29 @@ def haddo_set_tags(book_id: int, tags_text: str) -> str:
 
     Returns "ok" on success. Raises #VALUE! if book_id is not a positive integer.
 
+    Before writing, asks the server on the NAS (NAS_URL) for tag changes not
+    yet pulled. If there are any, or if the server cannot be reached, nothing
+    is written and the answer is a message starting with "Tags NOT saved:",
+    for VBA to show: a tag set on the NAS would otherwise be overwritten by
+    the next push.
+
     Per-call open/close keeps the engine stateless -- no module-level connection.
     """
+    try:
+        response = requests.get(NAS_URL + "/api/tag-log", timeout=5)
+        response.raise_for_status()
+        unpulled = len(response.json())
+    except requests.RequestException:
+        return (
+            "Tags NOT saved: the server on the NAS is not reachable. "
+            "Is the NAS on, and does WireGuard let the home network through?"
+        )
+    if unpulled:
+        return (
+            f"Tags NOT saved: {unpulled} tag change(s) on the NAS not yet pulled. "
+            "Run make sync in the VM terminal, then set the tags again."
+        )
+
     conn = connect()
     try:
         set_tags(conn, book_id, tags_text)

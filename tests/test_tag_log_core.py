@@ -5,16 +5,22 @@ database FILE, so that tag_log.db can be created next to it).
 Book 1 has isbn13 9780000000002 and the tags Mathematik and Physik; book 2 has
 no ISBN, its photo 'rack_01 2026-02-16 21.29.43.jpg' as preferred cover, and
 no tags.
+
+For apply_entries (the pull), the invented library stands for the live
+database in the VM; the entries are written as GET /api/tag-log sends them.
 """
 
+import shutil
 from contextlib import closing
 from datetime import datetime
 
 import pytest
 
+from haddolib.database import connect
 from haddolib.tag_log_core import (
     BookNotFound,
     TagsChanged,
+    apply_entries,
     connect_with_tag_log,
     mark_pulled,
     set_tags_logged,
@@ -124,3 +130,115 @@ def test_mark_pulled_refuses_beyond_the_last_entry(library_path) -> None:
         set_tags_logged(conn, None, PHOTO, [], ["Fotobuch"], NOW)
         with pytest.raises(ValueError):
             mark_pulled(conn, 2, NOW)
+
+
+# ---------------------------------------------------------------------------
+# apply_entries -- the pull's end, in the VM
+# ---------------------------------------------------------------------------
+
+LOGGED_AT = "2026-12-24T18:00:00"
+
+
+def _entry(entry_id: int, isbn13: str | None, cover_ref: str | None, tags_before: str, tags_after: str) -> dict:
+    """A tag log entry as GET /api/tag-log sends it."""
+    return {
+        "entry_id": entry_id,
+        "logged_at": LOGGED_AT,
+        "isbn13": isbn13,
+        "cover_ref": cover_ref,
+        "tags_before": tags_before,
+        "tags_after": tags_after,
+    }
+
+
+def _tags_of(conn, book_id: int) -> list[str]:
+    """The book's tags, sorted as the app sorts them."""
+    rows = conn.execute(
+        "SELECT t.name FROM book_tag bt JOIN tag t ON t.tag_id = bt.tag_id "
+        "WHERE bt.book_id = ? ORDER BY t.name COLLATE NOCASE",
+        (book_id,),
+    )
+    return [row["name"] for row in rows]
+
+
+def test_apply_entries_brings_a_tag_change_from_the_nas_to_the_live_database(library_path) -> None:
+    # Two copies of the invented library: library.db is the NAS database,
+    # live.db the live database in the VM.
+    live_path = library_path.with_name("live.db")
+    shutil.copy(library_path, live_path)
+
+    with closing(connect_with_tag_log(library_path)) as nas:
+        set_tags_logged(nas, "9780000000002", None, ["Mathematik", "Physik"], ["Physik", "Weihnachten"], NOW)
+        nas.commit()
+        entries = unpulled_entries(nas)
+
+    with closing(connect(str(live_path))) as live:
+        assert apply_entries(live, entries) == 1
+        live.commit()
+        assert _tags_of(live, 1) == ["Physik", "Weihnachten"]
+
+
+def test_apply_entries_finds_a_book_without_isbn_by_its_photo(library_path) -> None:
+    with closing(connect(str(library_path))) as live:
+        assert apply_entries(live, [_entry(1, None, PHOTO, "", "Fotobuch")]) == 1
+        assert _tags_of(live, 2) == ["Fotobuch"]
+
+
+def test_apply_entries_applies_entries_for_one_book_one_after_another(library_path) -> None:
+    # Entry 2's tags_before are entry 1's tags_after: it fits only after entry 1.
+    entries = [
+        _entry(1, "9780000000002", None, "Mathematik, Physik", "Physik"),
+        _entry(2, "9780000000002", None, "Physik", "Physik, Weihnachten"),
+    ]
+    with closing(connect(str(library_path))) as live:
+        assert apply_entries(live, entries) == 2
+        assert _tags_of(live, 1) == ["Physik", "Weihnachten"]
+
+
+def test_apply_entries_compares_tags_before_without_order_or_case(library_path) -> None:
+    with closing(connect(str(library_path))) as live:
+        assert apply_entries(live, [_entry(1, "9780000000002", None, "physik, MATHEMATIK", "Physik")]) == 1
+        assert _tags_of(live, 1) == ["Physik"]
+
+
+def test_apply_entries_reports_a_book_whose_tags_changed(library_path) -> None:
+    # The live database has Mathematik and Physik; the entry expected Physik only.
+    entry = _entry(7, "9780000000002", None, "Physik", "Physik, Weihnachten")
+    with closing(connect(str(library_path))) as live:
+        with pytest.raises(TagsChanged) as raised:
+            apply_entries(live, [entry])
+
+    assert str(raised.value) == (
+        "Entry 7, logged 2026-12-24T18:00:00: Über Bücher (isbn13 9780000000002)\n"
+        "  tags before (expected): Physik\n"
+        "  tags now:               Mathematik, Physik\n"
+        "  tags after (to set):    Physik, Weihnachten"
+    )
+
+
+def test_apply_entries_applies_nothing_once_the_caller_rolls_back(library_path) -> None:
+    entries = [
+        _entry(1, "9780000000002", None, "Mathematik, Physik", "Physik"),  # fits
+        _entry(2, None, PHOTO, "Krimi", "Krimi, Klassiker"),  # book 2 has no tags
+    ]
+    with closing(connect(str(library_path))) as live:
+        with pytest.raises(TagsChanged):
+            apply_entries(live, entries)
+        live.rollback()
+
+        assert _tags_of(live, 1) == ["Mathematik", "Physik"]
+        assert _tags_of(live, 2) == []
+
+
+def test_apply_entries_reports_an_entry_without_a_book(library_path) -> None:
+    with closing(connect(str(library_path))) as live:
+        with pytest.raises(BookNotFound) as raised:
+            apply_entries(live, [_entry(3, "9789999999999", None, "", "Neu")])
+
+    assert str(raised.value) == "Entry 3, logged 2026-12-24T18:00:00: 0 books with isbn13 9789999999999"
+
+
+def test_apply_entries_without_entries_changes_nothing(library_path) -> None:
+    with closing(connect(str(library_path))) as live:
+        assert apply_entries(live, []) == 0
+        assert _tags_of(live, 1) == ["Mathematik", "Physik"]

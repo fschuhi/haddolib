@@ -21,6 +21,8 @@
 
 Data reaches the database through four PyXLL crossings, only the first batch-driven: **import** (insert-only), **tag management**, **cover management** and **bib editing**; the last two are not built yet. haddoapp shows the library on the iPhone, read from a copy of the database. See `README.md` sections 3-5.
 
+> ⚠️ **NO PORT FORWARDING -- DANGEROUS.** The server has no password: anyone who reaches port 8080 or 8081 can read the whole catalogue and replace the database (`PUT /api/database`). Never forward these ports in the router. From outside the home network, always connect through a VPN into the home network.
+
 ---
 
 ## Needs a strategy discussion

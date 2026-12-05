@@ -13,6 +13,8 @@ Public entry points:
   unpulled_entries(conn) -- the entries a pull has not applied yet.
   mark_pulled(conn, up_to, now) -- record that a pull applied the entries up
       to entry up_to.
+  apply_entries(conn, entries) -- the pull's end, in the VM: apply the entries
+      to the live database, one after another.
 
 The tag log:
   A database file of its own, tag_log.db, next to the database. A push replaces
@@ -38,8 +40,16 @@ The check before writing:
   the write is refused (TagsChanged). Compared without regard to order or
   upper/lower case, because tag names match case-insensitively.
 
+The pull, in the VM:
+  The live database has no tag log of its own. The pull fetches the entries
+  over HTTP and hands them to apply_entries, which finds each book by the
+  same natural key as the server and makes the same check: the book's tags
+  must be the entry's tags_before. So the server's end and the pull's end of
+  the tag log use one lookup and one comparison.
+
 Like tag_core.set_tags, set_tags_logged and mark_pulled never commit -- the caller owns the
-transaction, and commits or rolls back both files at once.
+transaction, and commits or rolls back both files at once. apply_entries
+never commits either: the pull commits all entries at once, or none.
 """
 
 from __future__ import annotations
@@ -50,6 +60,7 @@ from pathlib import Path
 from typing import Any
 
 from haddolib.database import connect
+from haddolib.roster import split_tags
 from haddolib.tag_core import set_tags
 
 TAG_LOG_FILE_NAME = "tag_log.db"
@@ -172,6 +183,47 @@ def mark_pulled(conn: sqlite3.Connection, up_to: int, now: datetime) -> int:
     return cursor.rowcount
 
 
+def apply_entries(conn: sqlite3.Connection, entries: list[dict[str, Any]]) -> int:
+    """Apply tag log entries to the database at conn, one after another.
+
+    For the pull: conn is the live database (no tag log attached), entries are
+    the entries as unpulled_entries returns them (and GET /api/tag-log sends
+    them), oldest first. Each entry finds its book by its natural key, and
+    fits if the book's tags are the entry's tags_before at that point, i.e.
+    after the entries before it. Then the book gets the entry's tags_after.
+
+    Returns the number of entries applied.
+
+    Raises, with the entry in the message, so that a misfit can be looked
+    into before it is fixed in Excel:
+      BookNotFound -- no book, or more than one, has the entry's key.
+      TagsChanged  -- the book's tags are not the entry's tags_before.
+
+    Does NOT commit -- the caller owns the transaction. After an error the
+    caller rolls back, so the entries before the misfit are not applied
+    either: all or nothing.
+    """
+    for entry in entries:
+        header = f"Entry {entry['entry_id']}, logged {entry['logged_at']}"
+        try:
+            book_id = _find_book_id(conn, entry["isbn13"], entry["cover_ref"])
+        except BookNotFound as error:
+            raise BookNotFound(f"{header}: {error}") from error
+
+        current = _book_tags(conn, book_id)
+        if _sorted_tags(current) != _sorted_tags(split_tags(entry["tags_before"])):
+            key = f"isbn13 {entry['isbn13']}" if entry["isbn13"] else f"cover_ref {entry['cover_ref']}"
+            raise TagsChanged(
+                f"{header}: {_book_title(conn, book_id)} ({key})\n"
+                f"  tags before (expected): {entry['tags_before'] or '(none)'}\n"
+                f"  tags now:               {', '.join(current) or '(none)'}\n"
+                f"  tags after (to set):    {entry['tags_after'] or '(none)'}"
+            )
+
+        set_tags(conn, book_id, entry["tags_after"])
+    return len(entries)
+
+
 def _find_book_id(conn: sqlite3.Connection, isbn13: str | None, cover_ref: str | None) -> int:
     """The book_id for the natural key; raises BookNotFound unless exactly one book matches."""
     if isbn13:
@@ -199,6 +251,12 @@ def _book_tags(conn: sqlite3.Connection, book_id: int) -> list[str]:
         (book_id,),
     ).fetchall()
     return [row["name"] for row in rows]
+
+
+def _book_title(conn: sqlite3.Connection, book_id: int) -> str:
+    """The book's title from its newest revision, for a message; "(no title)" if it has none."""
+    row = conn.execute("SELECT title FROM book_current WHERE book_id = ?", (book_id,)).fetchone()
+    return row["title"] or "(no title)"
 
 
 def _sorted_tags(tags: list[str]) -> list[str]:

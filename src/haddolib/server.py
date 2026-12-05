@@ -26,6 +26,9 @@ each request to a plain `def` endpoint in a thread of its own.
 The endpoints that write share one lock, so a tag write and a push never
 run at the same time: a tag write cannot land in a database that a push is
 replacing at that moment, and two pushes cannot write the same .new file.
+A push is refused while the tag log has entries not yet pulled; checked
+under the same lock, so no tag write can slip in between the check and the
+replacement.
 Reading (GET /api/books, GET /api/tag-log) needs no lock: it sees the old or
 the new state.
 """
@@ -124,10 +127,20 @@ def create_app(db_path: Path, synopses_path: Path) -> FastAPI:
 
         The request body is the database file itself, as raw bytes. A body that
         is not a haddolib database is refused with 400, and the database stays
-        as it was.
+        as it was. While the tag log has entries not yet pulled, the push is
+        refused with 409: the pushed database lacks those tag changes, so they
+        must come home first (make sync pulls, then pushes).
         """
         try:
             with write_lock:
+                # Closed again before the file is replaced.
+                with closing(connect_with_tag_log(db_path)) as connection:
+                    unpulled = len(unpulled_entries(connection))
+                if unpulled:
+                    raise HTTPException(
+                        status_code=409,
+                        detail=f"{unpulled} tag change(s) not yet pulled: run make sync in the VM terminal.",
+                    )
                 return {"books": replace_database(db_path, data)}
         except ValueError as error:
             raise HTTPException(status_code=400, detail=str(error)) from error

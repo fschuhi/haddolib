@@ -9,6 +9,9 @@
 
 ---
 
+- **2026-12-05:** "Bewerbung" comes home: `make pull` brings the tags set on the NAS into the live database, and `make sync` makes the round trip one command, pull then push. Tagged on the NAS, there on the Excel shelf, back on the iPhone.
+- **2026-12-05:** Three guards, so that no tag set outside Excel gets lost without a word: the server refuses a push, `make bootstrap` refuses a rebuild, and Excel's tag dialog refuses a save while tag changes wait on the NAS. Each one says what to do. Tried for real: refused, `make sync`, and the tag was there.
+- **2026-12-05:** The `Makefile` knows where it runs: `make help` lists only what belongs in this terminal, and a target typed in the wrong one says where it belongs.
 - **2026-12-04:** The first tag from outside Excel: "Bewerbung", sent to the server on the NAS, checked against what the app showed, written and logged, and there on the iPhone a moment later. The server now writes tags, by ISBN or photo, never by a number a bootstrap could change.
 - **2026-12-04:** One command from the VM to the iPhones: `make push` backs up the live database and sends it to the server on the NAS, which checks it before it takes the old one's place. The first push carried 2,928 books and a freshly changed tag to the phone. On the way, the VM learned to reach the NAS with WireGuard switched on.
 - **2026-12-03:** haddoapp on the iPhone reads its books from the database on the NAS: nginx, now part of the `haddolib` project with its config in `nginx/default.conf`, passes `/api/` on to the server, and the containers' logs show every request on its way.

@@ -123,6 +123,7 @@ tools/backup_db.py
 tools/bootstrap_db.py
 #tools/concat_files.py
 #tools/control_sheet.py
+tools/pull_db.py
 tools/push_db.py
 tools/write_snapshot.py
 

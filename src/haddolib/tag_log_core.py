@@ -183,7 +183,7 @@ def mark_pulled(conn: sqlite3.Connection, up_to: int, now: datetime) -> int:
     return cursor.rowcount
 
 
-def apply_entries(conn: sqlite3.Connection, entries: list[dict[str, Any]]) -> int:
+def apply_entries(conn: sqlite3.Connection, entries: list[dict[str, Any]]) -> list[str]:
     """Apply tag log entries to the database at conn, one after another.
 
     For the pull: conn is the live database (no tag log attached), entries are
@@ -192,7 +192,9 @@ def apply_entries(conn: sqlite3.Connection, entries: list[dict[str, Any]]) -> in
     fits if the book's tags are the entry's tags_before at that point, i.e.
     after the entries before it. Then the book gets the entry's tags_after.
 
-    Returns the number of entries applied.
+    Returns one line per applied entry, for the pull to print: which books
+    got which tags, so that they can be carried over to a sheet in Excel.
+      Entry 1, logged 2026-12-24T18:00:00: Title (isbn13 ...): Physik -> Physik, Weihnachten
 
     Raises, with the entry in the message, so that a misfit can be looked
     into before it is fixed in Excel:
@@ -203,6 +205,7 @@ def apply_entries(conn: sqlite3.Connection, entries: list[dict[str, Any]]) -> in
     caller rolls back, so the entries before the misfit are not applied
     either: all or nothing.
     """
+    lines: list[str] = []
     for entry in entries:
         header = f"Entry {entry['entry_id']}, logged {entry['logged_at']}"
         try:
@@ -210,18 +213,23 @@ def apply_entries(conn: sqlite3.Connection, entries: list[dict[str, Any]]) -> in
         except BookNotFound as error:
             raise BookNotFound(f"{header}: {error}") from error
 
+        key = f"isbn13 {entry['isbn13']}" if entry["isbn13"] else f"cover_ref {entry['cover_ref']}"
+        book = f"{header}: {_book_title(conn, book_id)} ({key})"
+        before = entry["tags_before"] or "(none)"
+        after = entry["tags_after"] or "(none)"
+
         current = _book_tags(conn, book_id)
         if _sorted_tags(current) != _sorted_tags(split_tags(entry["tags_before"])):
-            key = f"isbn13 {entry['isbn13']}" if entry["isbn13"] else f"cover_ref {entry['cover_ref']}"
             raise TagsChanged(
-                f"{header}: {_book_title(conn, book_id)} ({key})\n"
-                f"  tags before (expected): {entry['tags_before'] or '(none)'}\n"
+                f"{book}\n"
+                f"  tags before (expected): {before}\n"
                 f"  tags now:               {', '.join(current) or '(none)'}\n"
-                f"  tags after (to set):    {entry['tags_after'] or '(none)'}"
+                f"  tags after (to set):    {after}"
             )
 
         set_tags(conn, book_id, entry["tags_after"])
-    return len(entries)
+        lines.append(f"{book}: {before} -> {after}")
+    return lines
 
 
 def _find_book_id(conn: sqlite3.Connection, isbn13: str | None, cover_ref: str | None) -> int:

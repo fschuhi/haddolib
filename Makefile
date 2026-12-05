@@ -39,7 +39,7 @@ SETUP_STAMP   = $(VENV_DIR)/.setup_stamp
 .PHONY: clean help
 .PHONY: showtree gentree filesdump filesdump-detailed
 .PHONY: bootstrap backup snapshot isbndb-lookup isbndb-search isbndb-query photo-analysis pdf-lst-to-queries isbndb-synopsis isbndb-synopsis-isbn13 scan-lookup
-.PHONY: export-books serve deploy-server push
+.PHONY: export-books serve deploy-server push pull
 
 all: setup
 
@@ -152,6 +152,13 @@ NAS_URL ?= http://192.168.178.137:8081
 
 push: $(SETUP_STAMP) backup ## Back up the live DB, then send it to the server on the NAS (NAS_URL=...)
 	$(RUN) tools/push_db.py --url "$(NAS_URL)"
+
+# --- Pull (in the VM) ---
+# Applies the tag changes made through the server (the tag log on the NAS) to
+# the live database, all or none; then tells the server how far it got.
+# make backup runs first; if it fails, nothing is changed. Same NAS_URL as push.
+pull: $(SETUP_STAMP) backup ## Back up the live DB, then apply the tag changes from the NAS to it (NAS_URL=...)
+	$(RUN) tools/pull_db.py --url "$(NAS_URL)"
 
 # --- Utilities ---
 

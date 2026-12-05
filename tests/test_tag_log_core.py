@@ -173,14 +173,19 @@ def test_apply_entries_brings_a_tag_change_from_the_nas_to_the_live_database(lib
         entries = unpulled_entries(nas)
 
     with closing(connect(str(live_path))) as live:
-        assert apply_entries(live, entries) == 1
+        assert apply_entries(live, entries) == [
+            "Entry 1, logged 2026-12-24T18:00:00: Über Bücher (isbn13 9780000000002): "
+            "Mathematik, Physik -> Physik, Weihnachten"
+        ]
         live.commit()
         assert _tags_of(live, 1) == ["Physik", "Weihnachten"]
 
 
 def test_apply_entries_finds_a_book_without_isbn_by_its_photo(library_path) -> None:
     with closing(connect(str(library_path))) as live:
-        assert apply_entries(live, [_entry(1, None, PHOTO, "", "Fotobuch")]) == 1
+        assert apply_entries(live, [_entry(1, None, PHOTO, "", "Fotobuch")]) == [
+            f"Entry 1, logged 2026-12-24T18:00:00: Ein Buch ohne ISBN (cover_ref {PHOTO}): (none) -> Fotobuch"
+        ]
         assert _tags_of(live, 2) == ["Fotobuch"]
 
 
@@ -191,13 +196,13 @@ def test_apply_entries_applies_entries_for_one_book_one_after_another(library_pa
         _entry(2, "9780000000002", None, "Physik", "Physik, Weihnachten"),
     ]
     with closing(connect(str(library_path))) as live:
-        assert apply_entries(live, entries) == 2
+        assert len(apply_entries(live, entries)) == 2
         assert _tags_of(live, 1) == ["Physik", "Weihnachten"]
 
 
 def test_apply_entries_compares_tags_before_without_order_or_case(library_path) -> None:
     with closing(connect(str(library_path))) as live:
-        assert apply_entries(live, [_entry(1, "9780000000002", None, "physik, MATHEMATIK", "Physik")]) == 1
+        assert len(apply_entries(live, [_entry(1, "9780000000002", None, "physik, MATHEMATIK", "Physik")])) == 1
         assert _tags_of(live, 1) == ["Physik"]
 
 
@@ -240,5 +245,5 @@ def test_apply_entries_reports_an_entry_without_a_book(library_path) -> None:
 
 def test_apply_entries_without_entries_changes_nothing(library_path) -> None:
     with closing(connect(str(library_path))) as live:
-        assert apply_entries(live, []) == 0
+        assert apply_entries(live, []) == []
         assert _tags_of(live, 1) == ["Mathematik", "Physik"]

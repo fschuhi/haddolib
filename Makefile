@@ -85,7 +85,7 @@ test-verbose: $(SETUP_STAMP) ## Run tests with verbose output
 # --- Tools ---
 
 bootstrap: vm-only $(SETUP_STAMP) ## Initialize/reset the live database (interactive)
-	$(RUN) tools/bootstrap_db.py
+	$(RUN) tools/bootstrap_db.py --url "$(NAS_URL)"
 
 backup: vm-only $(SETUP_STAMP) ## Safely backup the live DB to configured shares
 	$(RUN) tools/backup_db.py --dest /y/Projects/haddolib/bak --dest /x/SQLite-bak/haddolib

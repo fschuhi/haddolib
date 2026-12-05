@@ -111,9 +111,11 @@ Corrections to the library are made in Excel, and the database is rebuilt from t
 3. Filter `cover_status <> missing` and copy those rows to a "- missing" sheet: the part that stays as it is.
 4. Filter `cover_status = missing` and copy those rows to a "+ missing" sheet: the part to work on.
 5. Work on the "+" rows -- here: take a photo, enter its file name in `cover_ref`, set `cover_source` to `own_photo` and `cover_status` to `missing_fixed`.
-6. `make bootstrap` (in the VM) re-creates an empty database. It asks before deleting the existing one.
+6. `make bootstrap` (in the VM) re-creates an empty database. It asks before deleting the existing one. Before that, it asks the server on the NAS whether tag changes are waiting to be pulled, and refuses if so (see below).
 7. Press "import" on the "-" sheet, then on the "+" sheet.
 8. `make snapshot` again -- the start of the next cycle.
+
+**When `make bootstrap` refuses** because tag changes on the NAS are not yet pulled (set through the server, e.g. on the phone, after the snapshot of step 1): the sheets do not have these tags, so the rebuilt database would lose them. The way on: (1) `make pull`, which lists the books whose tags it changed; (2) `make snapshot`, a new snapshot, on a second sheet; (3) carry the pulled tags over to the sheet you work on; (4) `make bootstrap`; (5) import. It also refuses when the server cannot be reached.
 
 Each import sheet is a copy of an earlier one, so it already has its "import" button and a defined name for the import block:
 

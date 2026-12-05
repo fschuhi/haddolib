@@ -7,19 +7,68 @@ snapshot in data/import/. Changes that exist only in the database (e.g. tags
 added in Excel since the last snapshot) would otherwise be lost when the
 database is rebuilt from the sheets. If the snapshot cannot be written,
 nothing is deleted.
+
+Before anything else, it asks the server on the NAS for the tag changes not
+yet pulled (GET /api/tag-log). The sheets do not have those tags, so the
+rebuilt database would lose them: if there are any, or if the server cannot
+be reached, it refuses and prints the way on. The check runs once, at the
+start; a tag set on the NAS later stays in the tag log, and the next pull
+reports it if it no longer fits.
+
+Usage:
+    make bootstrap
+    python tools/bootstrap_db.py --url http://192.168.178.137:8081
 """
 
+import argparse
 import sys
 from datetime import datetime
 from pathlib import Path
+
+import requests
 
 from haddolib.database import DEFAULT_DB, DEFAULT_SCHEMA, apply_schema, connect
 from haddolib.snapshot_core import write_snapshot
 
 IMPORT_DIR = Path("data/import")
 
+NOT_REACHABLE_HINT = "Is the NAS on, and does WireGuard let the home network through?"
+
+# The way on when tag changes are waiting on the NAS; README section 4.
+PULL_FIRST = """\
+[ERROR] Your sheets don't have these tags. First:
+        1. make pull       -- lists the books whose tags it changed
+        2. make snapshot   -- a new snapshot, on a second sheet
+        3. carry the pulled tags over to the sheet you work on
+        4. make bootstrap
+        5. import (the button in Excel)"""
+
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Initialize or reset the live database.")
+    parser.add_argument("--url", required=True, help="The server, e.g. http://192.168.178.137:8081")
+    args = parser.parse_args()
+    server = args.url.rstrip("/")
+
+    # Before the question below, so a "yes" is never refused afterwards.
+    print(f"[INFO] Asking {server} for tag changes not yet pulled ...")
+    try:
+        response = requests.get(server + "/api/tag-log", timeout=30)
+    except requests.RequestException as error:
+        print(f"[ERROR] Server not reachable: {error}", file=sys.stderr)
+        print(f"[ERROR] {NOT_REACHABLE_HINT}", file=sys.stderr)
+        print("[ERROR] Database NOT deleted.", file=sys.stderr)
+        sys.exit(1)
+    if response.status_code != 200:
+        print(f"[ERROR] Server refused ({response.status_code}): {response.text}", file=sys.stderr)
+        print("[ERROR] Database NOT deleted.", file=sys.stderr)
+        sys.exit(1)
+    unpulled = len(response.json())
+    if unpulled:
+        print(f"[ERROR] {unpulled} tag change(s) on the NAS not yet pulled. Database NOT deleted.", file=sys.stderr)
+        print(PULL_FIRST, file=sys.stderr)
+        sys.exit(1)
+
     db_path = Path(DEFAULT_DB)
     
     print(f"[INFO] Target database: {db_path}")

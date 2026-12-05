@@ -43,7 +43,7 @@ SETUP_STAMP   = $(VENV_DIR)/.setup_stamp
 .PHONY: vm-only mac-only
 .PHONY: showtree gentree filesdump filesdump-detailed
 .PHONY: bootstrap backup snapshot isbndb-lookup isbndb-search isbndb-query photo-analysis pdf-lst-to-queries isbndb-synopsis isbndb-synopsis-isbn13 scan-lookup
-.PHONY: export-books serve deploy-server push pull
+.PHONY: export-books serve deploy-server push pull sync
 
 all: setup
 
@@ -176,6 +176,14 @@ push: vm-only $(SETUP_STAMP) backup ## Back up the live DB, then send it to the 
 pull: vm-only $(SETUP_STAMP) backup ## Back up the live DB, then apply the tag changes from the NAS to it (NAS_URL=...)
 	$(RUN) tools/pull_db.py --url "$(NAS_URL)"
 
+# --- Sync (in the VM) ---
+# The daily way: pull, then push. make backup runs once, first. make stops at
+# the first recipe line that fails, so the push runs only if the pull worked
+# ("Nothing to pull" counts as worked). Same NAS_URL as push and pull.
+sync: vm-only $(SETUP_STAMP) backup ## Back up the live DB, pull the tag changes from the NAS, then push the live DB to it (NAS_URL=...)
+	$(RUN) tools/pull_db.py --url "$(NAS_URL)"
+	$(RUN) tools/push_db.py --url "$(NAS_URL)"
+
 # --- Utilities ---
 
 clean: ## Remove venv, cache, and tmp files
@@ -186,7 +194,7 @@ clean: ## Remove venv, cache, and tmp files
 # Leaves out the targets whose prerequisites name the other terminal's guard.
 help: ## Show this help message (only the targets for this terminal)
 	@echo "You are in the $(if $(filter vm,$(SIDE)),VM terminal (Git Bash),Mac terminal)."
-	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | grep -v -E '^[a-zA-Z_-]+:[^#]*$(if $(filter vm,$(SIDE)),mac-only,vm-only)' | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | grep -v -E '^[a-zA-Z0-9_-]+:[^#]*$(if $(filter vm,$(SIDE)),mac-only,vm-only)' | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
 
 # --- Collaboration ---
 patch: ## Apply all *.patch files in the repo root, then move them to tmp/applied-patches/

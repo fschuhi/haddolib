@@ -347,7 +347,7 @@ The NAS database gets the live database with `make push` in the VM (section 6.2)
 - **`make deploy-server`** -- copy the server's files to `docker/haddolib/server/` on the NAS (section 6.2); then rebuild the project in Container Manager.
 - **`make push`** -- in the VM: back up the live database, then send it to the server on the NAS (section 6.2).
 - **`make pull`** -- in the VM: back up the live database, then apply the tag changes from the NAS to it (section 6.2).
-- **`make help`** lists all targets.
+- **`make help`** lists the targets for the terminal it runs in (Mac or VM). A target typed in the other terminal says where it belongs and does nothing: its first prerequisite in the `Makefile` is the guard `vm-only` or `mac-only`.
 
 `scripts/openlibrary_lookup.py` (ISBN lookup through Open Library, the first provider) has no make target.
 

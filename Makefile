@@ -3,7 +3,8 @@
 # Cross-platform: macOS (native .venv) and Windows (native .venv-win, run from an
 # MSYS2 / Git-Bash shell). GNU make sets OS=Windows_NT on Windows -- including
 # inside MSYS2 -- so the block below flips only the things that actually differ:
-# the venv dir, its bin/Scripts subdir, the Python launcher, and the reqs file.
+# the venv dir, its bin/Scripts subdir, the Python launcher, and the reqs file;
+# and SIDE, the terminal make runs in: vm (Git Bash in the VM) or mac.
 #
 # All targets and recipes are shared; coreutils (touch/rm/find/grep/awk) come
 # from the POSIX shell on both sides.
@@ -18,11 +19,13 @@ ifeq ($(OS),Windows_NT)
     VENV_BIN     = $(VENV_DIR)/Scripts
     PYTHON       = py -3
     REQUIREMENTS = requirements-win.txt
+    SIDE         = vm
 else
     VENV_DIR     = .venv
     VENV_BIN     = $(VENV_DIR)/bin
     PYTHON       = python3
     REQUIREMENTS = requirements.txt
+    SIDE         = mac
 endif
 
 # --- Derived variables (shared) ---
@@ -37,11 +40,24 @@ SETUP_STAMP   = $(VENV_DIR)/.setup_stamp
 .PHONY: test test-verbose
 .PHONY: patch commit-hash
 .PHONY: clean help
+.PHONY: vm-only mac-only
 .PHONY: showtree gentree filesdump filesdump-detailed
 .PHONY: bootstrap backup snapshot isbndb-lookup isbndb-search isbndb-query photo-analysis pdf-lst-to-queries isbndb-synopsis isbndb-synopsis-isbn13 scan-lookup
 .PHONY: export-books serve deploy-server push pull
 
 all: setup
+
+# --- Which terminal a target runs in ---
+# A target that runs only in one terminal lists vm-only or mac-only as its FIRST
+# prerequisite. In the other terminal the guard stops it before anything else
+# runs (no backup, no venv setup) and says where it belongs. make help reads the
+# same prerequisites to list only the targets for this terminal. Targets without
+# a guard run in both terminals.
+vm-only:
+	@test "$(SIDE)" = vm || { echo "make $(MAKECMDGOALS) runs in the VM terminal (Git Bash), not in the Mac terminal."; exit 1; }
+
+mac-only:
+	@test "$(SIDE)" = mac || { echo "make $(MAKECMDGOALS) runs in the Mac terminal, not in the VM terminal (Git Bash)."; exit 1; }
 
 # --- Virtual Environment & Setup ---
 
@@ -68,13 +84,13 @@ test-verbose: $(SETUP_STAMP) ## Run tests with verbose output
 
 # --- Tools ---
 
-bootstrap: $(SETUP_STAMP) ## Initialize/reset the live database (interactive)
+bootstrap: vm-only $(SETUP_STAMP) ## Initialize/reset the live database (interactive)
 	$(RUN) tools/bootstrap_db.py
 
-backup: $(SETUP_STAMP) ## Safely backup the live DB to configured shares
+backup: vm-only $(SETUP_STAMP) ## Safely backup the live DB to configured shares
 	$(RUN) tools/backup_db.py --dest /y/Projects/haddolib/bak --dest /x/SQLite-bak/haddolib
 
-snapshot: $(SETUP_STAMP) ## Write full catalogue to data/import/YYYYMMDD_HHMMSS_snapshot.xlsx
+snapshot: vm-only $(SETUP_STAMP) ## Write full catalogue to data/import/YYYYMMDD_HHMMSS_snapshot.xlsx
 	$(RUN) tools/write_snapshot.py
 
 isbndb-lookup: $(SETUP_STAMP) ## Look up list of ISBN13s (only!) via ISBNdb, generates csv
@@ -86,19 +102,19 @@ isbndb-search: $(SETUP_STAMP) ## Use ISBNdb search repeatedly on passed list, ge
 isbndb-query: $(SETUP_STAMP) ## Search one query, return csv with all editions
 	$(RUN) scripts/isbndb_query.py $(ARGS)
 
-photo-analysis: $(SETUP_STAMP) ## Analyse book cover photos via VLM (ARGS="path/to/photos.csv")
+photo-analysis: mac-only $(SETUP_STAMP) ## Analyse book cover photos via VLM (ARGS="path/to/photos.csv")
 	$(RUN) scripts/photo_analysis.py $(ARGS)
 
-pdf-lst-to-queries: $(SETUP_STAMP) ## Convert a *.lst of PDF filenames into an ISBNdb query CSV
+pdf-lst-to-queries: mac-only $(SETUP_STAMP) ## Convert a *.lst of PDF filenames into an ISBNdb query CSV
 	$(RUN) scripts/pdf_lst_to_queries.py -i data/input/pdfs.lst -o data/output/pdfs_query.csv $(ARGS)
 
-isbndb-synopsis: $(SETUP_STAMP) ## Fetch synopses for pdf-annotations PDFs (ARGS to override, or add --force)
+isbndb-synopsis: mac-only $(SETUP_STAMP) ## Fetch synopses for pdf-annotations PDFs (ARGS to override, or add --force)
 	$(RUN) scripts/isbndb_synopsis.py -i data/output/pdfs_query.csv -o data/output/pdfs_query_result.csv --synopses-dir ~/Obsidian/Papers/Collection/Synopses $(ARGS)
 
-isbndb-synopsis-isbn13: $(SETUP_STAMP) ## Fetch synopses of all ISBNdb books in the newest snapshot (ARGS: -i FILE, --force)
+isbndb-synopsis-isbn13: mac-only $(SETUP_STAMP) ## Fetch synopses of all ISBNdb books in the newest snapshot (ARGS: -i FILE, --force)
 	$(RUN) scripts/isbndb_synopsis_isbn13.py $(ARGS)
 
-scan-lookup: $(SETUP_STAMP) ## Scan sheet -> lookup sheet via ISBNdb (ARGS="-i data/input/<name>.xlsx")
+scan-lookup: mac-only $(SETUP_STAMP) ## Scan sheet -> lookup sheet via ISBNdb (ARGS="-i data/input/<name>.xlsx")
 	$(RUN) scripts/scan_lookup.py $(ARGS)
 
 # --- haddoapp ---
@@ -108,7 +124,7 @@ scan-lookup: $(SETUP_STAMP) ## Scan sheet -> lookup sheet via ISBNdb (ARGS="-i d
 # Override the folder on the command line, e.g.  make export-books APP_DIR=~/Projects/haddoapp
 APP_DIR ?= ../haddoapp
 
-export-books: $(SETUP_STAMP) ## Write haddoapp's books.json from its database copy (APP_DIR=...)
+export-books: mac-only $(SETUP_STAMP) ## Write haddoapp's books.json from its database copy (APP_DIR=...)
 	@test -f "$(APP_DIR)/data/haddolib-copy.db" || { echo "No database copy at $(APP_DIR)/data/haddolib-copy.db - copy it there, or pass APP_DIR=..."; exit 1; }
 	@test -d data/synopses || { echo "No synopses folder at data/synopses"; exit 1; }
 	$(RUN) scripts/export_books.py "$(APP_DIR)/data/haddolib-copy.db" "$(APP_DIR)/public/books.json" data/synopses
@@ -117,7 +133,7 @@ export-books: $(SETUP_STAMP) ## Write haddoapp's books.json from its database co
 # Runs the server on the Mac at http://localhost:8000 (/docs lists the endpoints),
 # against haddoapp's database copy and data/synopses/, the same files as export-books.
 # Stop it with Ctrl+C.
-serve: $(SETUP_STAMP) ## Run the server on the Mac at http://localhost:8000 (APP_DIR=...)
+serve: mac-only $(SETUP_STAMP) ## Run the server on the Mac at http://localhost:8000 (APP_DIR=...)
 	@test -f "$(APP_DIR)/data/haddolib-copy.db" || { echo "No database copy at $(APP_DIR)/data/haddolib-copy.db - copy it there, or pass APP_DIR=..."; exit 1; }
 	HADDOLIB_DB="$(APP_DIR)/data/haddolib-copy.db" HADDOLIB_SYNOPSES=data/synopses \
 		$(RUN) -m uvicorn --factory haddolib.server:app_from_environment --port 8000
@@ -130,7 +146,7 @@ serve: $(SETUP_STAMP) ## Run the server on the Mac at http://localhost:8000 (APP
 NAS_SERVER ?= /Volumes/docker/haddolib/server
 SERVER_FILES = Dockerfile compose.yaml requirements-server.txt
 
-deploy-server: ## Copy the server's files to the NAS (NAS_SERVER=...)
+deploy-server: mac-only ## Copy the server's files to the NAS (NAS_SERVER=...)
 	@test -d "$(NAS_SERVER)" || { echo "NAS not connected, or no folder haddolib/server: open docker in the Finder ($(NAS_SERVER) not found)"; exit 1; }
 	@echo "--- Copying the server's files -> $(NAS_SERVER) ---"
 	rsync -rt $(SERVER_FILES) "$(NAS_SERVER)/"
@@ -150,14 +166,14 @@ deploy-server: ## Copy the server's files to the NAS (NAS_SERVER=...)
 #   make push NAS_URL=http://192.168.178.137:8081
 NAS_URL ?= http://192.168.178.137:8081
 
-push: $(SETUP_STAMP) backup ## Back up the live DB, then send it to the server on the NAS (NAS_URL=...)
+push: vm-only $(SETUP_STAMP) backup ## Back up the live DB, then send it to the server on the NAS (NAS_URL=...)
 	$(RUN) tools/push_db.py --url "$(NAS_URL)"
 
 # --- Pull (in the VM) ---
 # Applies the tag changes made through the server (the tag log on the NAS) to
 # the live database, all or none; then tells the server how far it got.
 # make backup runs first; if it fails, nothing is changed. Same NAS_URL as push.
-pull: $(SETUP_STAMP) backup ## Back up the live DB, then apply the tag changes from the NAS to it (NAS_URL=...)
+pull: vm-only $(SETUP_STAMP) backup ## Back up the live DB, then apply the tag changes from the NAS to it (NAS_URL=...)
 	$(RUN) tools/pull_db.py --url "$(NAS_URL)"
 
 # --- Utilities ---
@@ -167,8 +183,10 @@ clean: ## Remove venv, cache, and tmp files
 	find . -name "__pycache__" -type d -prune -exec rm -rf {} +
 	find . -name "*.egg-info" -type d -prune -exec rm -rf {} +
 
-help: ## Show this help message
-	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
+# Leaves out the targets whose prerequisites name the other terminal's guard.
+help: ## Show this help message (only the targets for this terminal)
+	@echo "You are in the $(if $(filter vm,$(SIDE)),VM terminal (Git Bash),Mac terminal)."
+	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | grep -v -E '^[a-zA-Z_-]+:[^#]*$(if $(filter vm,$(SIDE)),mac-only,vm-only)' | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
 
 # --- Collaboration ---
 patch: ## Apply all *.patch files in the repo root, then move them to tmp/applied-patches/
@@ -178,26 +196,26 @@ patch: ## Apply all *.patch files in the repo root, then move them to tmp/applie
 	@mkdir -p tmp/applied-patches
 	mv *.patch tmp/applied-patches/
 
-commit-hash: ## Copy the current commit hash to the clipboard, for the start of a session
+commit-hash: mac-only ## Copy the current commit hash to the clipboard, for the start of a session
 	@printf 'Commit hash: `%s`' "$$(git rev-parse --short HEAD)" | pbcopy
 	@echo "Commit hash copied to clipboard"
 
 # --- Project Documentation ---
 
-showtree: ## Show project directory structure (needs `tree`; mac-side)
+showtree: mac-only ## Show project directory structure (needs `tree`; mac-side)
 	@tree -I ".venv|.venv-win|__pycache__|tmp|*.egg-info|.git|*.jpg|*_rejected.*|bak|*-private" -L 3
 
-gentree: ## Save tree to tmp/project_tree.txt (needs `tree`; mac-side)
+gentree: mac-only ## Save tree to tmp/project_tree.txt (needs `tree`; mac-side)
 	@mkdir -p tmp
 	@tree -I ".venv|.venv-win|__pycache__|tmp|*.egg-info|.git|*.jpg|*_rejected.*|bak|*-private" > tmp/project_tree.txt
 	@echo "Project tree saved to tmp/project_tree.txt"
 
-filesdump: gentree ## Create context dump for LLMs
+filesdump: mac-only gentree ## Create context dump for LLMs
 	@echo "--- Generating filesdump ---"
 	$(RUN) tools/concat_files.py manifest.lst > tmp/filesdump.txt
 	@echo "Filesdump created at tmp/filesdump.txt"
 
-filesdump-detailed: gentree ## Create context dump for LLMs with per-file size details
+filesdump-detailed: mac-only gentree ## Create context dump for LLMs with per-file size details
 	@echo "--- Generating filesdump ---"
 	$(RUN) tools/concat_files.py --detailed --sort manifest.lst > tmp/filesdump.txt
 	@echo "Filesdump created at tmp/filesdump.txt"

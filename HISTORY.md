@@ -9,6 +9,8 @@
 
 ---
 
+- **2026-12-08:** Tags from the iPhone, for real: set in haddoapp, stored in `haddolib.db` on the NAS, home on the Excel shelf after one `make sync`, and a change made in Excel back on the phone the same way.
+- **2026-12-08:** `GLOSSARY.md`, the same file in both projects: every database and every server, named by its file or program and its place.
 - **2026-12-05:** "Bewerbung" comes home: `make pull` brings the tags set on the NAS into the live database, and `make sync` makes the round trip one command, pull then push. Tagged on the NAS, there on the Excel shelf, back on the iPhone.
 - **2026-12-05:** Three guards, so that no tag set outside Excel gets lost without a word: the server refuses a push, `make bootstrap` refuses a rebuild, and Excel's tag dialog refuses a save while tag changes wait on the NAS. Each one says what to do. Tried for real: refused, `make sync`, and the tag was there.
 - **2026-12-05:** The `Makefile` knows where it runs: `make help` lists only what belongs in this terminal, and a target typed in the wrong one says where it belongs.

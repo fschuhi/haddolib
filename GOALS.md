@@ -9,9 +9,9 @@
 ## 📍 Current Session Pointer
 
 
-**Where we are:** Step 4 of `TODO.md`, _Database on the NAS_, is done (2026-12-05): tags set on the NAS come home with `make pull`, and the daily way is `make sync` (pull, then push). `make push`, `make bootstrap` and Excel's tag dialog refuse while tag changes wait on the NAS, and say what to do. `make help` lists only the targets of the terminal it runs in.
+**Where we are:** Step 5 of `TODO.md`, _Database on the NAS_, is done (2026-12-08): tags set on the iPhone in haddoapp land in `haddolib.db` on the NAS and come home to Excel with `make sync`. The databases and servers of both projects are named in `GLOSSARY.md`, without renaming anything.
 
-**What's next:** Step 5 in haddoapp, tag editing on the book page, before Christmas. Before the pause after Christmas: "Survive the hibernation" (below) and the database names (`TODO.md`). The plan to cut back complexity and the duplicate-location check wait until the tags work. haddoapp has its own pointer and a Christmas deadline.
+**What's next:** Before the pause after Christmas: "Survive the hibernation" (below). Then the plan to cut back complexity, in a conversation of its own, and the duplicate-location check. haddoapp has its own pointer and a Christmas deadline.
 
 ---
 

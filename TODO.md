@@ -23,12 +23,10 @@
 
 ## Database on the NAS -- tags from the iPhones (before Christmas)
 
-- ~~**Step 4: pull and sync, into the live database.**~~ -- done 2026-12-05: `tag_log_core.apply_entries` applies the entries by natural key, all or nothing; `make pull` lists the applied entries, and if the server cannot be told afterwards, it says how to mark them on `/docs`; `make sync` is backup, pull, push. Guards: the server refuses a push with 409 while entries are unpulled (checked under the write lock); `make bootstrap` refuses before its question, with the way on in its message (README section 4); `haddo_set_tags` answers "Tags NOT saved: ..." when entries are unpulled or the NAS is not reachable, and the bookshelf refreshes its handle before the tag dialog (VBA in `racks.xlsm`). `NAS_URL` is now in `database.py` too (see below). All tried for real on the NAS.
-- **Step 5: tag editing on haddoapp's book page.** In haddoapp. Milestone: my wife tags on her iPhone.
+- ~~**Step 5: tag editing on haddoapp's book page.**~~ -- done 2026-12-08 in haddoapp: tags set on the iPhone land in `haddolib.db` on the NAS and come home with `make sync`. The error messages and their table: README section 5.5. Still to come: my wife's first tag on her iPhone.
 - **Rebuild in one step.** Today a code change needs four clicks in Container Manager (README section 6.2). Options: `pull_policy: build` in `compose.yaml`, or SSH on the NAS (off today) for a `make` target. _Needs investigation_
 - **Changing `isbn13` or `cover_ref` in Excel.** Both are the natural key: the import finds duplicates by them, and the tag log finds books by them. If a key is changed in Excel while the tag log still holds an entry under the old key, the next pull stops with "0 books with ...". The synopsis files (named by `isbn13`) and the photos (`cover_ref` is the file name) hang on the same keys. Work out the safe order of steps. _Needs investigation_
-- ~~**The tag log across a bootstrap.**~~ -- done 2026-12-05: the way on when `make bootstrap` refuses (pull, a new snapshot, carry the tags over, bootstrap, import, push) is in README section 4 and in the refusal message. Trimming the log is its own item below.
-- **Names for the databases.** "Live" says nothing about where it is: the live database is in the VM (`C:\SQLite\haddolib\haddolib.db`), while the NAS database is live too, in a way, and haddoapp has a copy on the Mac. Find names that carry the place, then rename in one step; the word "live" appears about 70 times in the README, the `Makefile`, `src/` and `tools/`. Also: is haddoapp's copy (`make export-books`, `make serve`) still needed? _Needs investigation_
+- ~~**Names for the databases.**~~ -- done 2026-12-08: `GLOSSARY.md` names every database and server by its file or program and its place, e.g. `haddolib.db` in the VM, `server.py` running under uvicorn on the NAS. No renaming. haddoapp's copy and `make serve` stay.
 - **`NAS_URL` in two places.** The `Makefile` has it for push, pull, sync and bootstrap; `database.py` has it for Excel's tag dialog. Let the tools use `database.NAS_URL` by default and drop it from the `Makefile`.
 - **`make dev` / `make server` across the repos.** Each repo's `Makefile` gets the other repo's main target, which only says where it runs: `make dev` in haddolib points to haddoapp, `make serve` in haddoapp points to haddolib.
 - **Trim `tag_log.db`?** Pulled entries stay there for good. Harmless so far; decide whether old entries should go one day.
@@ -48,7 +46,7 @@
 ## Covers
 
 - ISBNdb covers are often missing or wrong. Own photos stand in for some of them, but their quality is poor; better covers from other sources should replace them one by one. The file names of own photos contain the rack number, which can change. Where do sourcing and naming of covers belong, in `haddolib` or in haddoapp? _Needs investigation_
-- Naming of covers: "covers" come from ISBNdb, "photos" are mostly own photos of the cover, but more and more images from other providers. Both end up in `cover_file`, "cover" names two things, and "photo" no longer means what it says. Needs a refactoring; no solution yet. _Needs investigation_
+- Naming of covers: "covers" come from ISBNdb, "photos" are mostly own photos of the cover, but more and more images from other providers. Both end up in `cover_file`, "cover" names two things, and "photo" no longer means what it says. Needs a refactoring; no solution yet. _Needs investigation_ Next time: explain the problem first; it is not clear to me yet.
 - In the Excel sheet, a book whose cover is not a URL shows its photo name instead of the ISBN. That rule breaks once ISBNs come from sources other than ISBNdb (a `haddolib` matter).
 
 ---

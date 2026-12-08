@@ -45,6 +45,14 @@
 
 ---
 
+## Covers
+
+- ISBNdb covers are often missing or wrong. Own photos stand in for some of them, but their quality is poor; better covers from other sources should replace them one by one. The file names of own photos contain the rack number, which can change. Where do sourcing and naming of covers belong, in `haddolib` or in haddoapp? _Needs investigation_
+- Naming of covers: "covers" come from ISBNdb, "photos" are mostly own photos of the cover, but more and more images from other providers. Both end up in `cover_file`, "cover" names two things, and "photo" no longer means what it says. Needs a refactoring; no solution yet. _Needs investigation_
+- In the Excel sheet, a book whose cover is not a URL shows its photo name instead of the ISBN. That rule breaks once ISBNs come from sources other than ISBNdb (a `haddolib` matter).
+
+---
+
 ## Synopses
 
 - **Fill the gaps from other catalogues** (later; the 52% will do for Christmas). The German National Library is a candidate: one synopsis already seen has a `(via https://deposit.dnb.de/...)` source note, which is plain text in the file. Same file contract, so the app does not change.

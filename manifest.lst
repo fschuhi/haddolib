@@ -14,6 +14,7 @@ tmp/project_tree.txt
 README.md
 GOALS.md
 TODO.md
+GLOSSARY.md
 
 ### --- Build & Python Configuration ---
 Makefile

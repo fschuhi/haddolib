@@ -38,6 +38,32 @@ End Sub
 
 
 '*************************************
+' "button macros"
+'*************************************
+
+' called via JumpStation
+Sub ClickAllDisplayButtons()
+    Dim wsOld As Worksheet: Set wsOld = ActiveSheet
+    SetSilentApplicationState
+        
+    Worksheets(WS_RackBoxShelf).Activate
+    Button_DisplayBooksInBox
+    
+    Worksheets(WS_TagsShelf).Activate
+    Button_DisplayBooksWithMatchingTags
+    
+    Worksheets(WS_AuthorsShelf).Activate
+    Button_DisplayBooksOfAuthors
+    
+    Worksheets(WS_TitleShelf).Activate
+    Button_DisplayBooksWithTitle
+    
+    wsOld.Activate
+    RevertApplicationState
+End Sub
+
+
+'*************************************
 ' rack/box book sheets
 '*************************************
 
@@ -113,4 +139,13 @@ End Sub
 
 Sub Button_Import()
    DbImport
+End Sub
+
+
+'*************************************
+' others
+'*************************************
+
+Sub Button_CreateScanSheet()
+    CreateScanSheet
 End Sub

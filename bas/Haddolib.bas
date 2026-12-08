@@ -16,8 +16,8 @@ Public Function VBA_haddo_query(ByVal name As String, Optional ByVal param1 As V
     End If
 End Function
 
-Public Function VBA_haddo_books_by_bin(sRoom As String, sSpace As String, sBin As String) As String
-    VBA_haddo_books_by_bin = Application.Run("haddo_books_by_bin", sRoom, sSpace, sBin)
+Public Function VBA_haddo_books_by_bin(sRoom As String, sSpaceLabel As String, sBinLabel As String) As String
+    VBA_haddo_books_by_bin = Application.Run("haddo_books_by_bin", sRoom, sSpaceLabel, sBinLabel)
 End Function
 
 Public Function VBA_haddo_books_by_title(sTitle As String) As String
@@ -118,8 +118,8 @@ Function HaddoSpaces(sRoom As String)
     HaddoSpaces = VBA_haddo_query("spaces", sRoom)
 End Function
 
-Function HaddoBins(sRoom As String, sSpace As String)
-    HaddoBins = VBA_haddo_query("bins", sRoom, sSpace)
+Function HaddoBins(sRoom As String, sSpaceLabel As String)
+    HaddoBins = VBA_haddo_query("bins", sRoom, sSpaceLabel)
 End Function
 
 Function HaddoCountSpaces(sRoom As String)

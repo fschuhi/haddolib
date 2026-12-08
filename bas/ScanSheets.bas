@@ -39,13 +39,13 @@ Public Sub CreateScanSheet()
     Application.ScreenUpdating = False
     Application.EnableEvents = False
 
-    ' Zielordner: <Ordner der Ausgangsdatei>/data/import/
+    ' Zielordner: <Ordner der Ausgangsdatei>/data/input/
     sSeparator = Application.PathSeparator
 
     sFolder = sBasePath & sSeparator & "data"
     If Len(Dir$(sFolder, vbDirectory)) = 0 Then MkDir sFolder
 
-    sFolder = sFolder & sSeparator & "import"
+    sFolder = sFolder & sSeparator & "input"
     If Len(Dir$(sFolder, vbDirectory)) = 0 Then MkDir sFolder
 
     ' In VBA steht "nn" für Minuten.

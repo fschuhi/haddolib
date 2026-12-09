@@ -1,14 +1,14 @@
 """
-server.py -- The haddolib server: the database, reachable over the network.
+server.py -- The haddolib database, reachable over the network.
 
 A FastAPI app that answers GET /api/books with the books as haddoapp sees
 them (app_books.read_books), read from a database opened read-only, and
 PUT /api/database, which replaces that database with the one sent by a push
 (push_core.replace_database), and PUT /api/book-tags, which sets a book's tags
-and records the change in the tag log (tag_log_core.set_tags_logged). For the
-pull in the VM: GET /api/tag-log lists the log entries not yet pulled, and
-POST /api/tag-log/pulled records how far a pull got. On the NAS it runs in the Docker container
-haddolib-server; on the Mac `make serve` runs it. FastAPI also serves an
+and records the change in tag_log.db (tag_log_core.set_tags_logged). For the
+pull in the VM: GET /api/tag-log lists the entries of tag_log.db not yet pulled, and
+POST /api/tag-log/pulled records how far a pull got. server.py on the NAS runs in the Docker container
+haddolib-server; server.py on the Mac is run by `make serve`. FastAPI also serves an
 interactive page at /docs that lists the endpoints and lets you try them.
 
 Two ways to build the app:
@@ -26,7 +26,7 @@ each request to a plain `def` endpoint in a thread of its own.
 The endpoints that write share one lock, so a tag write and a push never
 run at the same time: a tag write cannot land in a database that a push is
 replacing at that moment, and two pushes cannot write the same .new file.
-A push is refused while the tag log has entries not yet pulled; checked
+A push is refused while tag_log.db has entries not yet pulled; checked
 under the same lock, so no tag write can slip in between the check and the
 replacement.
 Reading (GET /api/books, GET /api/tag-log) needs no lock: it sees the old or
@@ -91,10 +91,10 @@ class PulledUpTo(BaseModel):
 
 
 def create_app(db_path: Path, synopses_path: Path) -> FastAPI:
-    """Build the server for the database at db_path and the synopses folder.
+    """Build the FastAPI app for the database at db_path and the synopses folder.
 
     Raises FileNotFoundError if either is missing: better a clear message when
-    the server starts than an error on the first request.
+    server.py starts than an error on the first request.
     """
     if not db_path.is_file():
         raise FileNotFoundError(f"No database at {db_path}")
@@ -104,7 +104,7 @@ def create_app(db_path: Path, synopses_path: Path) -> FastAPI:
     # Printed once at start; on the NAS it shows in Container Manager's log.
     # The schema's STRICT tables need SQLite 3.37 or newer.
     print(
-        f"haddolib server: SQLite {sqlite3.sqlite_version}, "
+        f"server.py: SQLite {sqlite3.sqlite_version}, "
         f"database {db_path}, synopses {synopses_path}",
         flush=True,
     )
@@ -127,7 +127,7 @@ def create_app(db_path: Path, synopses_path: Path) -> FastAPI:
 
         The request body is the database file itself, as raw bytes. A body that
         is not a haddolib database is refused with 400, and the database stays
-        as it was. While the tag log has entries not yet pulled, the push is
+        as it was. While tag_log.db has entries not yet pulled, the push is
         refused with 409: the pushed database lacks those tag changes, so they
         must come home first (make sync pulls, then pushes).
         """
@@ -147,7 +147,7 @@ def create_app(db_path: Path, synopses_path: Path) -> FastAPI:
 
     @app.put("/api/book-tags")
     def book_tags(change: TagsChange) -> dict[str, list[str]]:
-        """Set a book's tags and record the change in the tag log.
+        """Set a book's tags and record the change in tag_log.db.
 
         Answers with the book's tags as now stored (an existing tag keeps its
         first spelling). Refused with 404 if no book has the natural key, 409 if
@@ -175,7 +175,7 @@ def create_app(db_path: Path, synopses_path: Path) -> FastAPI:
 
     @app.get("/api/tag-log")
     def tag_log() -> list[dict[str, Any]]:
-        """The tag log entries a pull has not applied yet, oldest first."""
+        """The entries of tag_log.db a pull has not applied yet, oldest first."""
         with closing(connect_with_tag_log(db_path)) as connection:
             return unpulled_entries(connection)
 
@@ -198,7 +198,7 @@ def create_app(db_path: Path, synopses_path: Path) -> FastAPI:
 
 
 def app_from_environment() -> FastAPI:
-    """Build the server from the environment variables HADDOLIB_DB and HADDOLIB_SYNOPSES."""
+    """Build the FastAPI app from the environment variables HADDOLIB_DB and HADDOLIB_SYNOPSES."""
     missing = [name for name in ("HADDOLIB_DB", "HADDOLIB_SYNOPSES") if not os.environ.get(name)]
     if missing:
         raise RuntimeError(f"Environment variable(s) not set: {', '.join(missing)}")

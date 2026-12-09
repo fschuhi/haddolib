@@ -1,4 +1,4 @@
-# The haddolib server as a Docker image (README section 5.5).
+# server.py on the NAS as a Docker image (README section 5.5).
 # Container Manager builds it on the NAS, from the files make deploy-server copies there.
 FROM python:3.14-slim
 
@@ -11,5 +11,5 @@ COPY src/haddolib/ src/haddolib/
 ENV PYTHONPATH=/app/src
 
 # --host 0.0.0.0: inside the container, listen on every network address, so the
-# port mapping in compose.yaml reaches the server (127.0.0.1 would be unreachable).
+# port mapping in compose.yaml reaches server.py (127.0.0.1 would be unreachable).
 CMD ["uvicorn", "--factory", "haddolib.server:app_from_environment", "--host", "0.0.0.0", "--port", "8000"]

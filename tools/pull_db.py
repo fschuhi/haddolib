@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """
-pull_db.py -- Pull the tag changes from the server on the NAS into the live database.
+pull_db.py -- Pull the tag changes from server.py on the NAS into haddolib.db in the VM.
 
 Runs in the VM, as `make pull`; the Makefile runs `make backup` first, so
 nothing is changed unless the backup worked. Steps:
 
-  1. Fetch the tag log entries not yet pulled (GET /api/tag-log).
-  2. Apply them to the live database, one after another, in one transaction
+  1. Fetch the entries of tag_log.db not yet pulled (GET /api/tag-log).
+  2. Apply them to haddolib.db in the VM, one after another, in one transaction
      (tag_log_core.apply_entries). If one entry does not fit, nothing is
      applied: the report names the entry, so it can be looked into and fixed
      in Excel.
-  3. Commit, then tell the server how far the pull got
+  3. Commit, then tell server.py on the NAS how far the pull got
      (POST /api/tag-log/pulled). Entries written on the NAS during the pull
      have higher numbers; they stay unpulled until the next pull.
   4. Add the applied entries to data/output/pull.log, one line per entry: the
@@ -42,25 +42,27 @@ NOT_REACHABLE_HINT = "Is the NAS on, and does WireGuard let the home network thr
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Pull the tag changes from the server on the NAS.")
-    parser.add_argument("--url", required=True, help="The server, e.g. http://192.168.178.137:8081")
+    parser = argparse.ArgumentParser(
+        description="Pull the tag changes from server.py on the NAS into haddolib.db in the VM."
+    )
+    parser.add_argument("--url", required=True, help="server.py on the NAS, e.g. http://192.168.178.137:8081")
     args = parser.parse_args()
     server = args.url.rstrip("/")
 
     db_path = Path(DEFAULT_DB)
     if not db_path.is_file():
-        print(f"[ERROR] Live database not found: {db_path}", file=sys.stderr)
+        print(f"[ERROR] haddolib.db in the VM not found: {db_path}", file=sys.stderr)
         sys.exit(1)
 
-    print(f"[INFO] Fetching the tag log from {server} ...")
+    print(f"[INFO] Fetching the entries of tag_log.db not yet pulled from {server} ...")
     try:
         response = requests.get(server + "/api/tag-log", timeout=30)
     except requests.RequestException as error:
-        print(f"[ERROR] Server not reachable: {error}", file=sys.stderr)
+        print(f"[ERROR] server.py on the NAS not reachable: {error}", file=sys.stderr)
         print(f"[ERROR] {NOT_REACHABLE_HINT}", file=sys.stderr)
         sys.exit(1)
     if response.status_code != 200:
-        print(f"[ERROR] Server refused ({response.status_code}): {response.text}", file=sys.stderr)
+        print(f"[ERROR] server.py on the NAS refused ({response.status_code}): {response.text}", file=sys.stderr)
         sys.exit(1)
 
     entries = response.json()
@@ -69,6 +71,7 @@ def main() -> None:
         return
 
     # One transaction for all entries: commit only if every entry fits.
+    # live: the connection to haddolib.db in the VM.
     with closing(connect(str(db_path))) as live:
         try:
             lines = apply_entries(live, entries)
@@ -79,7 +82,7 @@ def main() -> None:
             sys.exit(1)
         live.commit()
 
-    # The last entry applied, not the last entry on the server: an entry
+    # The last entry applied, not the last entry in tag_log.db: an entry
     # written after the GET above must stay unpulled.
     up_to = entries[-1]["entry_id"]
     try:
@@ -88,10 +91,10 @@ def main() -> None:
     except requests.RequestException as error:
         failure = str(error)
     if failure:
-        # The live database has the entries now; pulling again would find
+        # haddolib.db in the VM has the entries now; pulling again would find
         # every book's tags changed and refuse. Marking them by hand is the way out.
         print(
-            f"[ERROR] The live database has the entries up to {up_to}, but the server was not told ({failure}).",
+            f"[ERROR] haddolib.db in the VM has the entries up to {up_to}, but server.py on the NAS was not told ({failure}).",
             file=sys.stderr,
         )
         print("[ERROR] Do not pull again.", file=sys.stderr)

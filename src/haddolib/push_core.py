@@ -1,8 +1,8 @@
 """
-push_core.py -- The receiving side of a push: a new database replaces the NAS database.
+push_core.py -- The receiving side of a push: a new database replaces haddolib.db on the NAS.
 
-A push sends a copy of the live database (in the VM) to the server on the NAS.
-The server hands the bytes to replace_database, which puts them in place of
+A push sends a copy of haddolib.db in the VM to server.py on the NAS.
+server.py hands the bytes to replace_database, which puts them in place of
 its own database -- but only if they really are a haddolib database.
 
 Public entry point:
@@ -11,7 +11,7 @@ Public entry point:
       db_path, return the number of books.
 
 Why write to a second file and then rename it:
-  The server opens the database anew for every request. If the bytes were
+  server.py opens the database anew for every request. If the bytes were
   written straight into db_path, a request arriving in the middle would read
   half a database. Renaming a file is done by the file system in one go, so
   every request sees either the old database or the new one, never a mix.

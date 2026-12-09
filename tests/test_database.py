@@ -13,8 +13,8 @@ What each test demonstrates:
   - A FILE-backed connection is in DELETE journal mode -- our chosen rollback
     journal, which keeps backups simple.
   - An IN-MEMORY connection reports `memory`, NOT `delete`, because there is no
-    file to journal to. All our later tests live in `:memory:` and the live DB
-    lives on disk, so this distinction matters.
+    file to journal to. All our later tests live in `:memory:` and haddolib.db in
+    the VM lives on disk, so this distinction matters.
   - Rows come back readable by column name (`row["..."]`), not just by index.
 """
 
@@ -86,9 +86,9 @@ def test_rows_are_accessible_by_name() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Default path -- connect() with no argument targets the live Windows DB
+# Default path -- connect() with no argument targets haddolib.db in the VM
 # ---------------------------------------------------------------------------
 
 def test_default_path_is_native_windows() -> None:
-    # We don't open the live DB in tests; we only assert the wiring points at it.
+    # We don't open haddolib.db in the VM in tests; we only assert the wiring points at it.
     assert DEFAULT_DB == r"C:\SQLite\haddolib\haddolib.db"

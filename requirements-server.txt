@@ -1,6 +1,6 @@
-# haddolib -- what the server's Docker image installs (see Dockerfile)
+# haddolib -- what the Docker image of server.py on the NAS installs (see Dockerfile)
 #
-# Only the server's own libraries, pinned to the versions on the Mac, where the
+# Only the libraries of server.py itself, pinned to the versions on the Mac, where the
 # tests run: an image built later on the NAS then runs what the tests ran with.
 # When requirements.txt brings newer versions to the Mac, raise these to match.
 

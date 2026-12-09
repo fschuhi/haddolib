@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-bootstrap_db.py -- Initializes or resets the live SQLite database with the schema (DEFAULT_SCHEMA in database.py).
+bootstrap_db.py -- Initializes or resets haddolib.db in the VM with the schema (DEFAULT_SCHEMA in database.py).
 
 Before an existing database is deleted, its whole catalogue is written to a
 snapshot in data/import/. Changes that exist only in the database (e.g. tags
@@ -8,11 +8,11 @@ added in Excel since the last snapshot) would otherwise be lost when the
 database is rebuilt from the sheets. If the snapshot cannot be written,
 nothing is deleted.
 
-Before anything else, it asks the server on the NAS for the tag changes not
+Before anything else, it asks server.py on the NAS for the tag changes not
 yet pulled (GET /api/tag-log). The sheets do not have those tags, so the
-rebuilt database would lose them: if there are any, or if the server cannot
-be reached, it refuses and prints the way on. The check runs once, at the
-start; a tag set on the NAS later stays in the tag log, and the next pull
+rebuilt database would lose them: if there are any, or if server.py on the NAS
+cannot be reached, it refuses and prints the way on. The check runs once, at the
+start; a tag set on the NAS later stays in tag_log.db, and the next pull
 reports it if it no longer fits.
 
 Usage:
@@ -42,12 +42,12 @@ PULL_FIRST = """\
         3. carry the pulled tags over to the sheet you work on
         4. make bootstrap
         5. import (the button in Excel)
-        6. make push       -- sends the live database to the NAS"""
+        6. make push       -- sends haddolib.db in the VM to the NAS"""
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Initialize or reset the live database.")
-    parser.add_argument("--url", required=True, help="The server, e.g. http://192.168.178.137:8081")
+    parser = argparse.ArgumentParser(description="Initialize or reset haddolib.db in the VM.")
+    parser.add_argument("--url", required=True, help="server.py on the NAS, e.g. http://192.168.178.137:8081")
     args = parser.parse_args()
     server = args.url.rstrip("/")
 
@@ -56,12 +56,12 @@ def main() -> None:
     try:
         response = requests.get(server + "/api/tag-log", timeout=30)
     except requests.RequestException as error:
-        print(f"[ERROR] Server not reachable: {error}", file=sys.stderr)
+        print(f"[ERROR] server.py on the NAS not reachable: {error}", file=sys.stderr)
         print(f"[ERROR] {NOT_REACHABLE_HINT}", file=sys.stderr)
         print("[ERROR] Database NOT deleted.", file=sys.stderr)
         sys.exit(1)
     if response.status_code != 200:
-        print(f"[ERROR] Server refused ({response.status_code}): {response.text}", file=sys.stderr)
+        print(f"[ERROR] server.py on the NAS refused ({response.status_code}): {response.text}", file=sys.stderr)
         print("[ERROR] Database NOT deleted.", file=sys.stderr)
         sys.exit(1)
     unpulled = len(response.json())

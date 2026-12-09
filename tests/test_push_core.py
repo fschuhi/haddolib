@@ -1,8 +1,8 @@
 """
-Tests for push_core.py: a pushed database replaces the NAS database only if it
+Tests for push_core.py: a pushed database replaces haddolib.db on the NAS only if it
 is a haddolib database, and a refused one leaves the old database untouched.
 
-The NAS database is played by a copy of the invented library (`library_path`
+haddolib.db on the NAS is played by a copy of the invented library (`library_path`
 in conftest.py); the pushed bytes are another database file read into memory.
 """
 

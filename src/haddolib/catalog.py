@@ -183,6 +183,6 @@ class HandleCatalog:
             return out
 
     def __len__(self) -> int:
-        """Number of live entries (handy for tests and quick introspection)."""
+        """Number of entries in the catalog (handy for tests and quick introspection)."""
         with self._lock:
             return len(self._entries)

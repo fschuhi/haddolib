@@ -2,10 +2,10 @@
 """
 bridge_core.py -- the PURE core of import crossing 1 (the VBA<->PyXLL bridge).
 
-Everything the bridge does EXCEPT touching Excel's object model and opening the
-live database lives here, so it is unit-testable on macOS without pyxll. The
+Everything the bridge does EXCEPT touching Excel's object model and opening
+haddolib.db in the VM lives here, so it is unit-testable on macOS without pyxll. The
 actual @xl_macro wrapper (pyxll_bridge.py) stays a thin shell: stamp `now`, open
-the live connection, call run_import, return the string.
+the connection to haddolib.db in the VM, call run_import, return the string.
 
 Boundary shape (see BRIDGE_CONTRACT.md):
   - VBA orchestrates and owns the UI; Python is a pure, stateless engine.

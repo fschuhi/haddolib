@@ -1,7 +1,7 @@
 """The books as haddoapp sees them, read from a haddolib database.
 
 read_books() reads the view book_current (one row per book) and the tags
-(book_tag + tag), and returns one dict per book, in shelf order. The server
+(book_tag + tag), and returns one dict per book, in shelf order. server.py
 sends the list over the network as GET /api/books.
 
 The paths in cover_file and synopsis_file are relative to haddoapp's

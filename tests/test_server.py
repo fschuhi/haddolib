@@ -1,12 +1,12 @@
 """Tests for src/haddolib/server.py, with the invented library from conftest.py.
 
-One test per real trap: the server adds nothing to read_books and loses
+One test per real trap: server.py adds nothing to read_books and loses
 nothing on the way to JSON, and says the JSON is UTF-8 (without the charset,
 Safari garbles umlauts in the raw view); a pushed database is what the books
 are read from next, something that is not a database is refused, and so is
 a push while a tag change is not yet pulled; a tag
 change is what the books show next, and each kind of refusal has its own
-status code; the tag log lists a change until a pull says it has applied it;
+status code; tag_log.db lists a change until a pull says it has applied it;
 and it refuses to start without its database.
 """
 
@@ -61,7 +61,7 @@ def test_put_database_refuses_what_is_not_a_database(library_path, synopses_path
 
 
 def test_put_database_refuses_while_a_tag_change_is_not_yet_pulled(library_path, synopses_path, tmp_path) -> None:
-    # A pushed database with one more book, as above; the server's own database
+    # A pushed database with one more book, as above; the database of server.py
     # gets a tag change first, which a push would wipe out.
     pushed = tmp_path / "pushed.db"
     pushed.write_bytes(library_path.read_bytes())

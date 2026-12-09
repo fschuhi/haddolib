@@ -103,7 +103,7 @@ def test_own_photo_book_without_isbn(books):
     assert book["tags"] == []
 
 
-def test_book_without_revision_or_cover_is_still_exported(books):
+def test_book_without_revision_or_cover_is_still_in_the_list(books):
     book = book_with_id(books, 3)
     assert book["isbn13"] == "9780000000019"
     assert book["title"] is None

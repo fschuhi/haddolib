@@ -1,4 +1,4 @@
-# haddolib on the NAS: the server (built from the Dockerfile next to this file)
+# haddolib on the NAS: server.py (built from the Dockerfile next to this file)
 # and haddoapp's nginx, which serves the app. Both in one project, so they share
 # its network. In Container Manager: a project whose folder is docker/haddolib/server.
 services:
@@ -7,7 +7,7 @@ services:
     container_name: haddolib-server
     restart: unless-stopped
     ports:
-      - "8081:8000"            # NAS port 8081 -> the server's port 8000
+      - "8081:8000"            # NAS port 8081 -> port 8000 of server.py
     environment:
       HADDOLIB_DB: /data/db/haddolib.db
       HADDOLIB_SYNOPSES: /data/synopses
@@ -26,7 +26,7 @@ services:
     container_name: haddoapp
     restart: unless-stopped
     # nginx looks up the name haddolib-server when it starts, and refuses to
-    # start if that container does not exist yet: start the server first.
+    # start if that container does not exist yet: start haddolib-server first.
     depends_on:
       - haddolib-server
     ports:

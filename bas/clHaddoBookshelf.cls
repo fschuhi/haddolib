@@ -92,10 +92,10 @@ Sub HandleShapeClicked(rTarget As Range)
     
     Debug.Assert iRow > 0
     
-    ' The handle is a snapshot from when the shelf was loaded; a make sync since
-    ' then may have pulled tags into the live database. Refresh it, so the dialog
-    ' starts from the tags the database has now. The refresh keeps the row order,
-    ' so iRow stays valid.
+    ' The handle denotes a snapshot from when the shelf was loaded; a make sync
+    ' since then may have pulled tags into haddolib.db in the VM. Refresh it,
+    ' so the dialog starts from the tags haddolib.db has now. The refresh keeps
+    ' the row order, so iRow stays valid.
     Application.Run "haddo_refresh_handle", m_sHaddoHandle
     
     ' we use global variable to communicate to and from the tags form

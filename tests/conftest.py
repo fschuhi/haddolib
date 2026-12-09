@@ -15,7 +15,7 @@ can contaminate another.
 
 `library_path` and `synopses_path` are an invented library of three books in a
 temporary database FILE, and a synopses folder for it. The tests of
-app_books.py and of the server use them; no real book data ends up in this
+app_books.py and of server.py use them; no real book data ends up in this
 public repo.
 """
 

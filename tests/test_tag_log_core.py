@@ -6,8 +6,9 @@ Book 1 has isbn13 9780000000002 and the tags Mathematik and Physik; book 2 has
 no ISBN, its photo 'rack_01 2026-02-16 21.29.43.jpg' as preferred cover, and
 no tags.
 
-For apply_entries (the pull), the invented library stands for the live
-database in the VM; the entries are written as GET /api/tag-log sends them.
+For apply_entries (the pull), the invented library stands for haddolib.db in
+the VM, and the connection to it is called live, as in tools/pull_db.py; the
+entries are written as GET /api/tag-log sends them.
 """
 
 import shutil
@@ -141,7 +142,7 @@ LOGGED_AT = "2026-12-24T18:00:00"
 
 
 def _entry(entry_id: int, isbn13: str | None, cover_ref: str | None, tags_before: str, tags_after: str) -> dict:
-    """A tag log entry as GET /api/tag-log sends it."""
+    """An entry of tag_log.db as GET /api/tag-log sends it."""
     return {
         "entry_id": entry_id,
         "logged_at": LOGGED_AT,
@@ -163,8 +164,8 @@ def _tags_of(conn, book_id: int) -> list[str]:
 
 
 def test_apply_entries_brings_a_tag_change_from_the_nas_to_the_live_database(library_path) -> None:
-    # Two copies of the invented library: library.db is the NAS database,
-    # live.db the live database in the VM.
+    # Two copies of the invented library: library.db plays haddolib.db on the NAS,
+    # live.db plays haddolib.db in the VM.
     live_path = library_path.with_name("live.db")
     shutil.copy(library_path, live_path)
 
@@ -208,7 +209,7 @@ def test_apply_entries_compares_tags_before_without_order_or_case(library_path) 
 
 
 def test_apply_entries_reports_a_book_whose_tags_changed(library_path) -> None:
-    # The live database has Mathematik and Physik; the entry expected Physik only.
+    # haddolib.db in the VM has Mathematik and Physik; the entry expected Physik only.
     entry = _entry(7, "9780000000002", None, "Physik", "Physik, Weihnachten")
     with closing(connect(str(library_path))) as live:
         with pytest.raises(TagsChanged) as raised:

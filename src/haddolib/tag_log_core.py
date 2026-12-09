@@ -1,23 +1,23 @@
 """
-tag_log_core.py -- Tag writes from outside Excel, each one recorded in the tag log.
+tag_log_core.py -- Tag writes from outside Excel, each one recorded in tag_log.db.
 
-The server on the NAS sets a book's tags when the app asks it to. Every such
-change is also written to the tag log, so that a pull can later apply it to the
-live database in the VM. No PyXLL, no FastAPI -- testable on the Mac.
+server.py on the NAS sets a book's tags when the app asks it to. Every such
+change is also written to tag_log.db, so that a pull can later apply it to
+haddolib.db in the VM. No PyXLL, no FastAPI -- testable on the Mac.
 
 Public entry points:
 
-  connect_with_tag_log(db_path) -- open the database with the tag log attached.
+  connect_with_tag_log(db_path) -- open the database with tag_log.db attached.
   set_tags_logged(conn, isbn13, cover_ref, tags_before, tags, now) -- set a
-      book's tags and record the change in the tag log.
+      book's tags and record the change in tag_log.db.
   unpulled_entries(conn) -- the entries a pull has not applied yet.
   mark_pulled(conn, up_to, now) -- record that a pull applied the entries up
       to entry up_to.
   apply_entries(conn, entries) -- the pull's end, in the VM: apply the entries
-      to the live database, one after another.
+      to haddolib.db in the VM, one after another.
   append_pull_log(path, lines, now) -- add the lines of one pull to pull.log.
 
-The tag log:
+tag_log.db:
   A database file of its own, tag_log.db, next to the database. A push replaces
   haddolib.db but never touches tag_log.db, so no entry is lost by a push.
   SQLite attaches it to the connection under the name "log" (ATTACH), so one
@@ -42,11 +42,11 @@ The check before writing:
   upper/lower case, because tag names match case-insensitively.
 
 The pull, in the VM:
-  The live database has no tag log of its own. The pull fetches the entries
-  over HTTP and hands them to apply_entries, which finds each book by the
-  same natural key as the server and makes the same check: the book's tags
-  must be the entry's tags_before. So the server's end and the pull's end of
-  the tag log use one lookup and one comparison.
+  haddolib.db in the VM has no tag_log.db of its own. The pull fetches the
+  entries over HTTP and hands them to apply_entries, which finds each book by
+  the same natural key as server.py and makes the same check: the book's tags
+  must be the entry's tags_before. So both ends of tag_log.db, server.py on
+  the NAS and the pull in the VM, use one lookup and one comparison.
 
 Like tag_core.set_tags, set_tags_logged and mark_pulled never commit -- the caller owns the
 transaction, and commits or rolls back both files at once. apply_entries
@@ -69,7 +69,7 @@ TAG_LOG_FILE_NAME = "tag_log.db"
 # Created on the first connection, when tag_log.db does not exist yet.
 # Tags are stored comma-separated, as everywhere else in haddolib (the import,
 # the snapshot): "Mathematik, Physik". pulled_at stays NULL until a pull has
-# applied the entry to the live database.
+# applied the entry to haddolib.db in the VM.
 TAG_LOG_SCHEMA = """
 CREATE TABLE IF NOT EXISTS log.tag_log (
     entry_id     INTEGER PRIMARY KEY,
@@ -176,7 +176,7 @@ def mark_pulled(conn: sqlite3.Connection, up_to: int, now: datetime) -> int:
     """
     last_entry_id = conn.execute("SELECT MAX(entry_id) FROM log.tag_log").fetchone()[0] or 0
     if up_to > last_entry_id:
-        raise ValueError(f"The tag log ends at entry {last_entry_id}, not {up_to}")
+        raise ValueError(f"tag_log.db ends at entry {last_entry_id}, not {up_to}")
     cursor = conn.execute(
         "UPDATE log.tag_log SET pulled_at = ? WHERE pulled_at IS NULL AND entry_id <= ?",
         (now.isoformat(timespec="seconds"), up_to),
@@ -185,9 +185,9 @@ def mark_pulled(conn: sqlite3.Connection, up_to: int, now: datetime) -> int:
 
 
 def apply_entries(conn: sqlite3.Connection, entries: list[dict[str, Any]]) -> list[str]:
-    """Apply tag log entries to the database at conn, one after another.
+    """Apply entries of tag_log.db to the database at conn, one after another.
 
-    For the pull: conn is the live database (no tag log attached), entries are
+    For the pull: conn is haddolib.db in the VM (no tag_log.db attached), entries are
     the entries as unpulled_entries returns them (and GET /api/tag-log sends
     them), oldest first. Each entry finds its book by its natural key, and
     fits if the book's tags are the entry's tags_before at that point, i.e.

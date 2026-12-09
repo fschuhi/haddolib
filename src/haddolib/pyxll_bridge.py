@@ -91,7 +91,7 @@ def haddo_hello() -> str:
 def haddo_import(data):
     """Import crossing 1, called from VBA via Application.Run("haddo_import", rng.Value2).
 
-    Thin shell: stamp one 'now' for the whole run, open the live DB with the
+    Thin shell: stamp one 'now' for the whole run, open haddolib.db in the VM with the
     connection contract applied, delegate everything to run_import, and ALWAYS
     close the connection. Returns the delimited summary string that VBA Splits
     into a Scripting.Dictionary (BRIDGE_CONTRACT.md section 4).
@@ -99,7 +99,7 @@ def haddo_import(data):
     Per-call open/close keeps the engine stateless -- no module-level connection.
     """
     now = datetime.now()
-    conn = connect()                  # DEFAULT_DB is the live Windows DB; contract applied
+    conn = connect()                  # DEFAULT_DB is haddolib.db in the VM; contract applied
     try:
         return run_import(conn, data, now, str(_IMPORT_DIR))
     finally:
@@ -256,8 +256,8 @@ def haddo_set_tags(book_id: int, tags_text: str) -> str:
 
     Returns "ok" on success. Raises #VALUE! if book_id is not a positive integer.
 
-    Before writing, asks the server on the NAS (NAS_URL) for tag changes not
-    yet pulled. If there are any, or if the server cannot be reached, nothing
+    Before writing, asks server.py on the NAS (NAS_URL) for tag changes not
+    yet pulled. If there are any, or if server.py on the NAS cannot be reached, nothing
     is written and the answer is a message starting with "Tags NOT saved:",
     for VBA to show: a tag set on the NAS would otherwise be overwritten by
     the next push.
@@ -270,7 +270,7 @@ def haddo_set_tags(book_id: int, tags_text: str) -> str:
         unpulled = len(response.json())
     except requests.RequestException:
         return (
-            "Tags NOT saved: the server on the NAS is not reachable. "
+            "Tags NOT saved: server.py on the NAS is not reachable. "
             "Is the NAS on, and does WireGuard let the home network through?"
         )
     if unpulled:

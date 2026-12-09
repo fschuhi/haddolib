@@ -29,12 +29,12 @@ the connection *contract* is always honoured:
 
 `apply_schema()` runs the schema DDL (`DEFAULT_SCHEMA`) against a connection.
 The same function serves two purposes: the test harness loads the schema onto a
-fresh in-memory connection, and the one-time creation of the live Windows DB
+fresh in-memory connection, and the one-time creation of haddolib.db in the VM
 (`apply_schema(connect())` on the VM) runs the identical DDL -- no duplicated
 schema-loading logic.
 
-Path: the live database lives natively in the Windows VM at DEFAULT_DB. Tests
-pass `":memory:"` (an ephemeral in-memory database); the live workbench calls
+Path: haddolib.db in the VM lives natively in the Windows VM at DEFAULT_DB. Tests
+pass `":memory:"` (an ephemeral in-memory database); the workbench in Excel calls
 `connect()` with no argument and gets the real file.
 
 Note: `PRAGMA journal_mode = DELETE` has no effect on an in-memory database --
@@ -45,12 +45,14 @@ tests document the distinction.
 import sqlite3
 from pathlib import Path
 
-# Live database -- native Windows path inside the VM (NOT the Y: share).
+# haddolib.db in the VM -- native Windows path inside the VM (NOT the Y: share).
+# Wherever the code says "live" (a variable live, read_live_database), it means
+# this database.
 # Its own folder keeps SQLite's temporary companion files and our backups tidy,
 # and leaves room should haddolib ever grow a second database.
 DEFAULT_DB = r"C:\SQLite\haddolib\haddolib.db"
 
-# The server on the NAS (README section 6.2). Excel's tag dialog asks it for tag
+# server.py on the NAS (README section 6.2). Excel's tag dialog asks it for tag
 # changes not yet pulled before writing (pyxll_bridge.haddo_set_tags). The
 # Makefile has the same address as NAS_URL, for push, pull and bootstrap.
 NAS_URL = "http://192.168.178.137:8081"
@@ -66,8 +68,8 @@ def connect(db_path: str = DEFAULT_DB) -> sqlite3.Connection:
     """
     Open a SQLite connection with the haddolib connection contract applied.
 
-    db_path -- filesystem path to the database file. Defaults to the live
-               Windows DB. Pass ":memory:" for an ephemeral in-memory database
+    db_path -- filesystem path to the database file. Defaults to
+               haddolib.db in the VM. Pass ":memory:" for an ephemeral in-memory database
                (used by the tests), or any other path for a throwaway file.
 
     Returns a `sqlite3.Connection` that already has foreign keys enabled,
@@ -90,7 +92,7 @@ def apply_schema(conn: sqlite3.Connection, sql_path: Path = DEFAULT_SCHEMA) -> s
     Reads the DDL and runs it as one script, then commits so the result is
     persisted (this matters for a file-backed DB; harmless for `:memory:`).
 
-    Returns the same connection, so the live DB can be created in one line:
+    Returns the same connection, so haddolib.db in the VM can be created in one line:
 
         apply_schema(connect())     # one-time, on the Windows VM
 

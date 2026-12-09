@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-backup_db.py -- Safely backs up the live SQLite database and its directory.
+backup_db.py -- Safely backs up haddolib.db in the VM and its directory.
 
 Uses sqlite3's native backup API to ensure consistency even if the DB is active.
 Creates a timestamped subfolder in each provided destination root.
@@ -54,7 +54,7 @@ def backup_to_destination(src_db: Path, dest_root: Path, timestamp: str) -> bool
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Safely backup the live SQLite database.")
+    parser = argparse.ArgumentParser(description="Safely back up haddolib.db in the VM.")
     parser.add_argument(
         "--dest",
         action="append",

@@ -23,10 +23,12 @@
 
 ## Database on the NAS -- tags from the iPhones (before Christmas)
 
-- ~~**Step 5: tag editing on haddoapp's book page.**~~ -- done 2026-12-08 in haddoapp: tags set on the iPhone land in `haddolib.db` on the NAS and come home with `make sync`. The error messages and their table: README section 5.5. Still to come: my wife's first tag on her iPhone.
+- ~~**`make export-books` removed.**~~ -- done 2026-12-09: `scripts/export_books.py`, its test and the target are gone; `server.py` is the only way to the books. `nginx/default.conf` no longer names `.json`; `make deploy-server` and a restart of the container `haddoapp` brought that to the NAS.
+- ~~**`pull.log`.**~~ -- done 2026-12-09: `make pull` writes the applied entries to `data/output/pull.log` (`tag_log_core.append_pull_log`) and shows only how many there were.
+- ~~**Names as in `GLOSSARY.md`.**~~ -- done 2026-12-09: README, `GOALS.md`, `TODO.md`, the `Makefile`, comments, docstrings and messages. The `<NAS address>` placeholders are now `192.168.178.137`. Code names with "live" stay; a comment at `DEFAULT_DB` in `database.py` says what they mean.
+- **"live" in the VBA of `racks.xlsm`.** `clHaddoBookshelf` (the comment before the handle is refreshed) says "the live database", `Import.bas` says "first live run". Change them in the VBA editor, then export them to `bas/`.
 - **Rebuild in one step.** Today a code change needs four clicks in Container Manager (README section 6.2). Options: `pull_policy: build` in `compose.yaml`, or SSH on the NAS (off today) for a `make` target. _Needs investigation_
 - **Changing `isbn13` or `cover_ref` in Excel.** Both are the natural key: the import finds duplicates by them, and `server.py` on the NAS and the pull find books by them. If a key is changed in Excel while `tag_log.db` on the NAS still holds an entry under the old key, the next pull stops with "0 books with ...". The synopsis files (named by `isbn13`) and the photos (`cover_ref` is the file name) hang on the same keys. Work out the safe order of steps. _Needs investigation_
-- ~~**Names for the databases.**~~ -- done 2026-12-08: `GLOSSARY.md` names every database and server by its file or program and its place, e.g. `haddolib.db` in the VM, `server.py` running under uvicorn on the NAS. No renaming. haddoapp's copy and `make serve` stay.
 - **`NAS_URL` in two places.** The `Makefile` has it for push, pull, sync and bootstrap; `database.py` has it for Excel's tag dialog. Let the tools use `database.NAS_URL` by default and drop it from the `Makefile`.
 - **`make dev` / `make serve` across the repos.** Each repo's `Makefile` gets the other repo's main target, which only says where it runs: `make dev` in haddolib points to haddoapp, `make serve` in haddoapp points to haddolib.
 - **Trim `tag_log.db`?** Pulled entries stay there for good. Harmless so far; decide whether old entries should go one day.
@@ -80,7 +82,7 @@
 
 ## Pending -- quality / cleanup
 
-- **Two leftovers from the move of `app_books.py`.** Its comment on the folder constants still says the folders "will be" on the NAS (they are mounts there now); the invented example in README section 5.5 has no `synopsis_file` and no `cover_ref`, although the table lists them.
+- **The invented example in README section 5.5** has no `synopsis_file` and no `cover_ref`, although the table lists them. (The other leftover from the move of `app_books.py`, "will be" in its comment on the folders, was fixed on 2026-12-09.)
 - **Error answers in `/docs`, and their charset.** `/docs` marks the 404, 409 and 400 of `server.py` as "Undocumented": the endpoints do not declare them (FastAPI's `responses=`). Declare them, so the page shows every answer an endpoint can give. Error answers also go out as `application/json` without `charset=utf-8` (they bypass `Utf8JSONResponse`), so Safari's raw view would garble an umlaut in a message, e.g. a tag name in a 409.
 - **Cut back complexity, especially in the tests.** Many tests check small details, several the same thing twice. Make a plan first, in its own conversation, then trim step by step. The dispatcher echo tests below are one part of it.
 - **Canonicalize authors (bulk).** ISBNdb now gives some authors as "Last, First" and others (most English books, some German ones) as "First Last". `scan_lookup.py` joins them with ` / `; older rows use `,` without a space. All books need one name format and one separator, by formula in Excel or by script. Other format changes seen in November 2026: `language` as `deu` instead of `de`, `date_published` as `1990-01-01` instead of `1990`.

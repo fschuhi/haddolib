@@ -9,7 +9,7 @@
 ## 📍 Current Session Pointer
 
 
-**Where we are:** Step 5 of `TODO.md`, _Database on the NAS_, is done (2026-12-08): tags set on the iPhone in haddoapp land in `haddolib.db` on the NAS and come home to Excel with `make sync`. The databases and servers of both projects are named in `GLOSSARY.md`, without renaming anything.
+**Where we are:** Step 5 of `TODO.md`, _Database on the NAS_, is done (2026-12-08): tags set on the iPhone in haddoapp land in `haddolib.db` on the NAS and come home to Excel with `make sync`. Since 2026-12-09: `make export-books` is gone, `make pull` writes what it applied to `data/output/pull.log`, and the docs, comments and messages use the names of `GLOSSARY.md`.
 
 **What's next:** Before the pause after Christmas: "Survive the hibernation" (below). Then the plan to cut back complexity, in a conversation of its own, and the duplicate-location check. haddoapp has its own pointer and a Christmas deadline.
 

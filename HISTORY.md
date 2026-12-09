@@ -9,6 +9,9 @@
 
 ---
 
+- **2026-12-09:** `make export-books` and `scripts/export_books.py` are gone: haddoapp gets its books only from `server.py`, and nginx no longer needs a rule for `.json`.
+- **2026-12-09:** `make sync` says in one line how many tag changes came home. The changes themselves go to `data/output/pull.log`, one line each, and the first ones from the iPhone were there right away.
+- **2026-12-09:** One name for each database and server, everywhere: the README, the `Makefile` and `make help`, comments, docstrings and messages follow `GLOSSARY.md`. Where the code still says "live", a comment says that it means `haddolib.db` in the VM.
 - **2026-12-08:** Tags from the iPhone, for real: set in haddoapp, stored in `haddolib.db` on the NAS, home on the Excel shelf after one `make sync`, and a change made in Excel back on the phone the same way.
 - **2026-12-08:** `GLOSSARY.md`, the same file in both projects: every database and every server, named by its file or program and its place.
 - **2026-12-05:** "Bewerbung" comes home: `make pull` brings the tags set on the NAS into the live database, and `make sync` makes the round trip one command, pull then push. Tagged on the NAS, there on the Excel shelf, back on the iPhone.

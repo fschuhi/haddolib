@@ -1,15 +1,11 @@
-"""Tests for src/haddolib/app_books.py and scripts/export_books.py.
+"""Tests for src/haddolib/app_books.py.
 
 The tests use the invented library from conftest.py (library_path,
-synopses_path), so no real book data ends up in this public repo. The script
-lives outside the package, so it is loaded by path.
+synopses_path), so no real book data ends up in this public repo.
 """
 
-import importlib.util
-import json
 import sqlite3
 from contextlib import closing
-from pathlib import Path
 
 import pytest
 
@@ -19,12 +15,6 @@ from haddolib.app_books import (
     read_books,
     synopsis_file_for,
 )
-
-_SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "export_books.py"
-_spec = importlib.util.spec_from_file_location("export_books", _SCRIPT)
-_script = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(_script)
-main = _script.main
 
 
 @pytest.fixture
@@ -129,17 +119,3 @@ def test_database_cannot_be_changed(library_path):
     with closing(open_read_only(library_path)) as connection:
         with pytest.raises(sqlite3.OperationalError):
             connection.execute("DELETE FROM book")
-
-
-# --- main ------------------------------------------------------------------
-
-
-def test_main_writes_readable_json(library_path, synopses_path, books, tmp_path):
-    books_path = tmp_path / "public" / "books.json"
-
-    argv = ["export_books.py", str(library_path), str(books_path), str(synopses_path)]
-    assert main(argv) == 0
-
-    text = books_path.read_text(encoding="utf-8")
-    assert json.loads(text) == books
-    assert "Über Bücher" in text  # umlauts stay readable, not Ü...

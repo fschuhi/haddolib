@@ -13,8 +13,10 @@ nothing is changed unless the backup worked. Steps:
   3. Commit, then tell the server how far the pull got
      (POST /api/tag-log/pulled). Entries written on the NAS during the pull
      have higher numbers; they stay unpulled until the next pull.
-  4. List the applied entries: the books whose tags may have to be carried
-     over to a sheet in Excel.
+  4. Add the applied entries to data/output/pull.log, one line per entry: the
+     books whose tags may have to be carried over to a sheet in Excel. The
+     shell shows only how many there were. data/output/ is ignored by git,
+     because the lines name real books.
 
 Usage:
     make pull
@@ -24,12 +26,17 @@ Usage:
 import argparse
 import sys
 from contextlib import closing
+from datetime import datetime
 from pathlib import Path
 
 import requests
 
 from haddolib.database import DEFAULT_DB, connect
-from haddolib.tag_log_core import BookNotFound, TagsChanged, apply_entries
+from haddolib.tag_log_core import BookNotFound, TagsChanged, append_pull_log, apply_entries
+
+# tools/pull_db.py -> .parent = tools/ -> .parent = repo root
+REPO_ROOT = Path(__file__).resolve().parent.parent
+PULL_LOG = Path("data") / "output" / "pull.log"
 
 NOT_REACHABLE_HINT = "Is the NAS on, and does WireGuard let the home network through?"
 
@@ -91,9 +98,18 @@ def main() -> None:
         print(f"[ERROR] Open {server}/docs and call POST /api/tag-log/pulled with up_to {up_to}.", file=sys.stderr)
         sys.exit(1)
 
-    print(f"[INFO] Pulled {len(lines)} entr{'y' if len(lines) == 1 else 'ies'}:")
-    for line in lines:
-        print(f"  {line}")
+    count = f"{len(lines)} entr{'y' if len(lines) == 1 else 'ies'}"
+    # Local time with its offset, e.g. 2026-12-09T17:02:06+01:00.
+    try:
+        append_pull_log(REPO_ROOT / PULL_LOG, lines, datetime.now().astimezone())
+    except OSError as error:
+        # The pull itself worked; only the list could not be written. Show it here instead.
+        print(f"[ERROR] Could not write {PULL_LOG.as_posix()}: {error}", file=sys.stderr)
+        print(f"[INFO] Pulled {count}:")
+        for line in lines:
+            print(f"  {line}")
+        return
+    print(f"[INFO] Pulled {count}, listed in {PULL_LOG.as_posix()}")
 
 
 if __name__ == "__main__":

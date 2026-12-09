@@ -20,6 +20,7 @@ from haddolib.database import connect
 from haddolib.tag_log_core import (
     BookNotFound,
     TagsChanged,
+    append_pull_log,
     apply_entries,
     connect_with_tag_log,
     mark_pulled,
@@ -247,3 +248,19 @@ def test_apply_entries_without_entries_changes_nothing(library_path) -> None:
     with closing(connect(str(library_path))) as live:
         assert apply_entries(live, []) == []
         assert _tags_of(live, 1) == ["Mathematik", "Physik"]
+
+
+def test_append_pull_log_adds_each_pull_at_the_end(tmp_path) -> None:
+    # The folder does not exist yet: append_pull_log creates it.
+    path = tmp_path / "output" / "pull.log"
+
+    append_pull_log(path, ["Entry 1: Über Bücher: Physik -> Mathematik, Physik"], NOW)
+    append_pull_log(path, ["Entry 2: A", "Entry 3: B"], NOW)
+
+    assert path.read_text(encoding="utf-8") == (
+        "Pull 2026-12-24T18:00:00, 1 entry:\n"
+        "  Entry 1: Über Bücher: Physik -> Mathematik, Physik\n"
+        "Pull 2026-12-24T18:00:00, 2 entries:\n"
+        "  Entry 2: A\n"
+        "  Entry 3: B\n"
+    )

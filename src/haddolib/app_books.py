@@ -1,9 +1,8 @@
 """The books as haddoapp sees them, read from a haddolib database.
 
 read_books() reads the view book_current (one row per book) and the tags
-(book_tag + tag), and returns one dict per book, in shelf order. Two callers
-use it: scripts/export_books.py writes the list to haddoapp's books.json, and
-later the server on the NAS sends the same list over the network.
+(book_tag + tag), and returns one dict per book, in shelf order. The server
+sends the list over the network as GET /api/books.
 
 The paths in cover_file and synopsis_file are relative to haddoapp's
 index.html: the folder names covers/, photos/ and synopses/ are part of what
@@ -18,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 # Folders the app expects next to its index.html. On the Mac they are
-# symlinks in public/; on the NAS they will be folders next to the app.
+# symlinks in public/; on the NAS they are folders next to the app.
 COVERS_FOLDER = "covers"
 PHOTOS_FOLDER = "photos"
 SYNOPSES_FOLDER = "synopses"

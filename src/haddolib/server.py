@@ -73,7 +73,7 @@ class Utf8JSONResponse(JSONResponse):
 class TagsChange(BaseModel):
     """The request body of PUT /api/book-tags.
 
-    The book is given by its natural key, as in books.json: isbn13, or for a
+    The book is given by its natural key, as in api/books: isbn13, or for a
     book without an ISBN its cover_ref. tags_before are the tags the app showed;
     tags are the tags the book should have from now on.
     """
@@ -116,7 +116,7 @@ def create_app(db_path: Path, synopses_path: Path) -> FastAPI:
 
     @app.get("/api/books")
     def books() -> list[dict[str, Any]]:
-        """All books as haddoapp sees them, in shelf order (as in books.json)."""
+        """All books as haddoapp sees them, in shelf order."""
         # One connection per request, closed afterwards, as in pyxll_bridge.py.
         with closing(open_read_only(db_path)) as connection:
             return read_books(connection, synopses_path)

@@ -15,6 +15,7 @@ Public entry points:
       to entry up_to.
   apply_entries(conn, entries) -- the pull's end, in the VM: apply the entries
       to the live database, one after another.
+  append_pull_log(path, lines, now) -- add the lines of one pull to pull.log.
 
 The tag log:
   A database file of its own, tag_log.db, next to the database. A push replaces
@@ -265,6 +266,24 @@ def _book_title(conn: sqlite3.Connection, book_id: int) -> str:
     """The book's title from its newest revision, for a message; "(no title)" if it has none."""
     row = conn.execute("SELECT title FROM book_current WHERE book_id = ?", (book_id,)).fetchone()
     return row["title"] or "(no title)"
+
+
+def append_pull_log(path: Path, lines: list[str], now: datetime) -> None:
+    """Add one pull to pull.log: a line with the time and the number of entries,
+    then the lines apply_entries returned, one per entry.
+
+    pull.log is a text file. Each pull goes at its end, so earlier pulls stay
+    readable. Its folder is created if it is missing.
+      Pull 2026-12-24T18:00:00+01:00, 2 entries:
+        Entry 1, logged 2026-12-24T17:00:00+00:00: Title (isbn13 ...): Physik -> Physik, Weihnachten
+        Entry 2, ...
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    count = f"{len(lines)} entr{'y' if len(lines) == 1 else 'ies'}"
+    with path.open("a", encoding="utf-8") as file:
+        file.write(f"Pull {now.isoformat(timespec='seconds')}, {count}:\n")
+        for line in lines:
+            file.write(f"  {line}\n")
 
 
 def _sorted_tags(tags: list[str]) -> list[str]:

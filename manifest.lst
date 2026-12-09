@@ -33,7 +33,6 @@ pyproject.toml
 
 ### --- Workflow tools (CSV-producing scripts, macOS-side) ---
 scripts/cover_download.py
-scripts/export_books.py
 scripts/isbndb_lookup.py
 scripts/isbndb_query.py
 scripts/isbndb_search.py
@@ -132,7 +131,7 @@ tools/write_snapshot.py
 #data/raw/rack_01.txt
 
 ### --- Photos taken from books without barcode (examples), not tracked in git
-#data/photos/rack_01 2026-02-16 21.29.43.jpg
+#data/photos/rack_01 2026-02-16 21.29.43.j  pg
 #data/photos/rack_01 2026-02-16 21.35.20.jpg
 #data/photos/rack_01 2026-02-16 21.54.32.jpg
 #data/photos/rack_04 2026-02-18 20.49.55.jpg

@@ -163,9 +163,9 @@ List queries reach Excel as opaque handle strings, `haddo:{session_id}:{kind}:{t
 
 ### 5.5 haddoapp
 
-haddolib writes haddoapp's `books.json`. `make export-books` (on the Mac) reads haddoapp's copy of the live database, `data/haddolib-copy.db` in haddoapp's folder (haddoapp's README describes how the copy is made), opens it read-only and writes `public/books.json` there. The logic is `read_books` in `app_books.py`; `scripts/export_books.py` is the command-line shell around it. haddoapp itself never reads the database.
+`server.py` sends haddoapp its books at `GET /api/books`: it opens the database read-only and returns the list that `read_books` in `app_books.py` builds. On the NAS it works on `haddolib.db` on the NAS; on the Mac, `make serve` works on `haddolib-copy.db` (`data/haddolib-copy.db` in haddoapp's folder; haddoapp's README describes how the copy is made). haddoapp itself never reads the database.
 
-`books.json` is a list with one object per book, in shelf order (`room`, `space_label`, `bin_label`, `position`, then `book_id`), read from the view `book_current` and the tables `book_tag` and `tag`:
+`/api/books` sends a list with one object per book, in shelf order (`room`, `space_label`, `bin_label`, `position`, then `book_id`), read from the view `book_current` and the tables `book_tag` and `tag`:
 
 | Field              | Type            | Content                                                                                                 |
 | ------------------ | --------------- | ------------------------------------------------------------------------------------------------------- |
@@ -325,10 +325,8 @@ Every way of seeing or working with the books uses one of three databases: the *
 |---|---|---|---|
 | VM | `racks.xlsm` (import, snapshot, tags form) | PyXLL | the live database |
 | Mac | `http://localhost:3000`, or `<Mac address>:3000` on the iPhone | Vite (`make dev` in haddoapp) -> FastAPI (`make serve`) | haddoapp's database copy |
-| Mac | the same, with `?from=file` | Vite | `public/books.json` in haddoapp (`make export-books`, from haddoapp's database copy) |
 | Mac | `http://localhost:8000/docs` | FastAPI directly (`make serve`) | haddoapp's database copy |
 | NAS | `<NAS address>:8080`, the home-screen app | nginx (container `haddoapp`) -> FastAPI (container `haddolib-server`) | the NAS database |
-| NAS | the same, with `?from=file` | nginx | `books.json` on the NAS (`make deploy` in haddoapp) |
 | NAS | `<NAS address>:8081/docs` | FastAPI directly | the NAS database |
 
 The NAS database gets the live database with `make push` in the VM (section 6.2). haddoapp's database copy is still made by hand.
@@ -350,7 +348,7 @@ The NAS database gets the live database with `make push` in the VM (section 6.2)
   5. Check: `curl -s -D - -o /dev/null http://<NAS address>:8081/api/books` shows the headers of the new server.
 - **Pushing the live database** (in the VM): `make push` runs `make backup`, copies the live database into memory with SQLite's backup API (Excel may stay open), sends it with `PUT /api/database` to `NAS_URL` and compares the server's book count with its own. `NAS_URL` is `http://192.168.178.137:8081`, the server itself: nginx on port 8080 refuses request bodies over 1 MB, and the database is about 2 MB. The folder `db` is mounted, not built into the image, so a push needs no rebuild; the server reads the new file with the next request.
 - **The tag log** `tag_log.db` (section 5.5) lives in the same folder `db`, created by the first tag write. A push replaces only `haddolib.db`, so the entries survive it and wait there until a pull.
-- **Pulling the tag changes** (in the VM): `make pull` runs `make backup`, fetches the entries not yet pulled (`GET /api/tag-log`) and applies them to the live database one after another, in one transaction (`tag_log_core.apply_entries`): each book is found by its natural key, and its tags must be the entry's "tags before". If one entry does not fit, nothing is applied, and the message names the entry, its book, and the tags expected, found and to be set. Then it tells the server the last entry it applied (`POST /api/tag-log/pulled`) and lists the applied entries, one line per book. If that last call fails, the message says so: do not pull again, mark the entries on the server's `/docs` page instead.
+- **Pulling the tag changes** (in the VM): `make pull` runs `make backup`, fetches the entries not yet pulled (`GET /api/tag-log`) and applies them to the live database one after another, in one transaction (`tag_log_core.apply_entries`): each book is found by its natural key, and its tags must be the entry's "tags before". If one entry does not fit, nothing is applied, and the message names the entry, its book, and the tags expected, found and to be set. Then it tells the server the last entry it applied (`POST /api/tag-log/pulled`) and adds the applied entries to `data/output/pull.log`, one line per entry, below a line with the time of the pull; the shell shows only how many there were. `data/output/` is ignored by git, because the lines name real books. If that last call fails, the message says so: do not pull again, mark the entries on the server's `/docs` page instead.
 - **Syncing, the daily way** (in the VM): after working in Excel, `make sync` runs `make backup` once, then the pull, then the push -- the push only if the pull worked ("Nothing to pull" counts as worked). So the tags set through the server come home first, and then the NAS gets the live database with them.
 - **The VM reaches the server over HTTP,** never through the share: the NAS shares mounted in the Finder disappear from the VM now and then, and their drive letters change. With WireGuard (Njalla) switched on in the VM, its `AllowedIPs` must leave out the home network `192.168.178.0/24`. Njalla's own line, `0.0.0.0/1, 128.0.0.0/1`, sends every address into the tunnel, the NAS included: a `/1` route is more specific than the normal default route `/0`, so it wins. WireGuard cannot exclude a range, only list ranges, so the line in use lists every IPv4 range except the home network (it has to be computed again if the router ever hands out other addresses):
 
@@ -371,8 +369,7 @@ The NAS database gets the live database with `make push` in the VM (section 6.2)
 - **`make pdf-lst-to-queries` / `isbndb-synopsis`** -- the synopses for `pdf-annotations` (section 5.6).
 - **`make isbndb-synopsis-isbn13`** -- the synopses of the catalogue's books, from the newest snapshot (section 5.7).
 - **`make scan-lookup`** -- scan sheet -> lookup sheet through ISBNdb (section 5.8).
-- **`make export-books`** -- haddoapp's `books.json`, from its database copy (section 5.5).
-- **`make serve`** -- the server on the Mac at `http://localhost:8000`, against the same copy (section 5.5).
+- **`make serve`** -- the server on the Mac at `http://localhost:8000`, against haddoapp's database copy (section 5.5).
 - **`make deploy-server`** -- copy the server's files to `docker/haddolib/server/` on the NAS (section 6.2); then rebuild the project in Container Manager.
 - **`make push`** -- in the VM: back up the live database, then send it to the server on the NAS (section 6.2).
 - **`make pull`** -- in the VM: back up the live database, then apply the tag changes from the NAS to it (section 6.2).

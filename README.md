@@ -2,7 +2,7 @@
 
 **Catalogue and curate a shared library of ~3,200 books.**
 
-> ⚠️ **NO PORT FORWARDING -- DANGEROUS.** The server has no password: anyone who reaches port 8080 or 8081 can read the whole catalogue and replace the database (`PUT /api/database`). Never forward these ports in the router. From outside the home network, always connect through a VPN into the home network.
+> ⚠️ **NO PORT FORWARDING -- DANGEROUS.** Neither nginx nor `server.py` on the NAS asks for a password: anyone who reaches port 8080 or 8081 can read the whole catalogue and replace the database (`PUT /api/database`). Never forward these ports in the router. From outside the home network, always connect through a VPN into the home network.
 
 ## 1 What haddolib is
 
@@ -15,7 +15,7 @@ haddolib is **not** a generic library-management system. It is a tool for two pe
 ## 2 Where it is now
 
 - **Database:** five tables and one view, created from `data/haddolib_default_schema.sql` (`DEFAULT_SCHEMA` in `database.py`).
-- **Live in Excel:** the import (crossing 1), the bookshelf view and the read queries, tag management (crossing 2), and the +/- snapshot cycle (section 4).
+- **Working in Excel:** the import (crossing 1), the bookshelf view and the read queries, tag management (crossing 2), and the +/- snapshot cycle (section 4).
 - **Not built yet:** cover management (crossing 3) and bibliographic editing (crossing 4).
 - **Siblings:** haddoapp shows the library on the iPhone, read from `haddolib.db` on the NAS; `pdf-annotations` gets ISBNdb synopses for its PDF library from haddolib's scripts (section 5).
 - **Physical track:** scanning is nearly through the Magazin; rack 15 (cookbooks) and ~400 books elsewhere in the house remain. New books go through a scan sheet and `make scan-lookup` (section 5.8).
@@ -40,7 +40,7 @@ flowchart TD
     end
     X --> C1 & C2 & C3 & C4
 
-    subgraph DB["SQLite (native, in the VM)"]
+    subgraph DB["haddolib.db in the VM (SQLite)"]
         T["book, book_revision, cover, tag/book_tag"]
         V["book_current -- the read layer (LEFT JOIN)"]
         T --> V
@@ -51,7 +51,7 @@ flowchart TD
     C4 --> T
     V --> X
     V -- "snapshot (xlsx)" --> X
-    DB -- "copy of the database" --> APP["haddoapp (iPhone)"]
+    DB -- "make push, to haddolib.db on the NAS" --> APP["haddoapp (iPhone)"]
 ```
 
 ### 3.1 Physical model
@@ -94,7 +94,7 @@ Data reaches the database only through PyXLL crossings.
 
 A row is rejected with one of these reason codes: `non_numeric_value` (text in a numeric column, checked before mapping), `invalid_isbn13` (wrong check digit), `duplicate_isbn13`, `duplicate_photo`, `no_key` (neither ISBN nor photo), `status_blank` and `incomplete_location` (a bin without a space, or a space without a room). Each check is a small function; adding one means appending a function and a test.
 
-**Crossing 2, tag management,** is dialog-driven: `tag_core.set_tags` replaces all tags of a book (unknown tags are created); `haddo_set_tags` commits it, and `haddo_refresh_handle` reloads the books behind a handle so the bookshelf shows the change. Before writing, `haddo_set_tags` asks the server on the NAS (`NAS_URL` in `database.py`) for tag changes not yet pulled; if there are any, or the server cannot be reached, nothing is written and the bookshelf shows a message ("Tags NOT saved: ..."). The bookshelf refreshes its handle before it opens the tag dialog, so the dialog starts from the tags the database has now, e.g. after a `make sync`.
+**Crossing 2, tag management,** is dialog-driven: `tag_core.set_tags` replaces all tags of a book (unknown tags are created); `haddo_set_tags` commits it, and `haddo_refresh_handle` reloads the books behind a handle so the bookshelf shows the change. Before writing, `haddo_set_tags` asks `server.py` on the NAS (`NAS_URL` in `database.py`) for tag changes not yet pulled; if there are any, or `server.py` on the NAS cannot be reached, nothing is written and the bookshelf shows a message ("Tags NOT saved: ..."). The bookshelf refreshes its handle before it opens the tag dialog, so the dialog starts from the tags the database has now, e.g. after a `make sync`.
 
 ### 3.5 Pure core, thin PyXLL
 
@@ -111,11 +111,11 @@ Corrections to the library are made in Excel, and the database is rebuilt from t
 3. Filter `cover_status <> missing` and copy those rows to a "- missing" sheet: the part that stays as it is.
 4. Filter `cover_status = missing` and copy those rows to a "+ missing" sheet: the part to work on.
 5. Work on the "+" rows -- here: take a photo, enter its file name in `cover_ref`, set `cover_source` to `own_photo` and `cover_status` to `missing_fixed`.
-6. `make bootstrap` (in the VM) re-creates an empty database. It asks before deleting the existing one. Before that, it asks the server on the NAS whether tag changes are waiting to be pulled, and refuses if so (see below).
+6. `make bootstrap` (in the VM) re-creates an empty database. It asks before deleting the existing one. Before that, it asks `server.py` on the NAS whether tag changes are waiting to be pulled, and refuses if so (see below).
 7. Press "import" on the "-" sheet, then on the "+" sheet.
 8. `make snapshot` again -- the start of the next cycle.
 
-**When `make bootstrap` refuses** because tag changes on the NAS are not yet pulled (set through the server, e.g. on the phone, after the snapshot of step 1): the sheets do not have these tags, so the rebuilt database would lose them. The way on: (1) `make pull`, which lists the books whose tags it changed; (2) `make snapshot`, a new snapshot, on a second sheet; (3) carry the pulled tags over to the sheet you work on; (4) `make bootstrap`; (5) import; (6) `make push`, which sends the live database to the NAS. It also refuses when the server cannot be reached.
+**When `make bootstrap` refuses** because tag changes on the NAS are not yet pulled (set through `server.py` on the NAS, e.g. on the phone, after the snapshot of step 1): the sheets do not have these tags, so the rebuilt database would lose them. The way on: (1) `make pull`, which lists the books whose tags it changed; (2) `make snapshot`, a new snapshot, on a second sheet; (3) carry the pulled tags over to the sheet you work on; (4) `make bootstrap`; (5) import; (6) `make push`, which sends `haddolib.db` in the VM to `server.py` on the NAS. It also refuses when `server.py` on the NAS cannot be reached.
 
 Each import sheet is a copy of an earlier one, so it already has its "import" button and a defined name for the import block:
 
@@ -163,7 +163,7 @@ List queries reach Excel as opaque handle strings, `haddo:{session_id}:{kind}:{t
 
 ### 5.5 haddoapp
 
-`server.py` sends haddoapp its books at `GET /api/books`: it opens the database read-only and returns the list that `read_books` in `app_books.py` builds. On the NAS it works on `haddolib.db` on the NAS; on the Mac, `make serve` works on `haddolib-copy.db` (`data/haddolib-copy.db` in haddoapp's folder; haddoapp's README describes how the copy is made). haddoapp itself never reads the database.
+`server.py` sends haddoapp its books at `GET /api/books`: it opens the database read-only and returns the list that `read_books` in `app_books.py` builds. `server.py` on the NAS works on `haddolib.db` on the NAS; `server.py` on the Mac (`make serve`) works on `haddolib-copy.db` (`data/haddolib-copy.db` in haddoapp's folder; haddoapp's README describes how the copy is made). haddoapp itself never reads the database.
 
 `/api/books` sends a list with one object per book, in shelf order (`room`, `space_label`, `bin_label`, `position`, then `book_id`), read from the view `book_current` and the tables `book_tag` and `tag`:
 
@@ -231,13 +231,13 @@ An invented example:
 
 `covers/`, `photos/` and `synopses/` are haddolib's `data/covers/` (as `cover_download.py` saves the files), `data/photos/` and `data/synopses/`, linked or mounted into the app's folder.
 
-The server (`server.py`, FastAPI) delivers the same list over the network: `GET /api/books` returns exactly what `read_books` returns. It reads its database and synopses folder from the environment variables `HADDOLIB_DB` and `HADDOLIB_SYNOPSES`, opens the database read-only for each request, and stops at start if either is missing. At start it prints the SQLite version (the schema's `STRICT` tables need 3.37 or newer). `make serve` runs it on the Mac against haddoapp's copy; `/docs` lists the endpoints and lets you try them.
+`server.py` (FastAPI) delivers the same list over the network: `GET /api/books` returns exactly what `read_books` returns. It reads its database and synopses folder from the environment variables `HADDOLIB_DB` and `HADDOLIB_SYNOPSES`, opens the database read-only for each request, and stops at start if either is missing. At start it prints the SQLite version (the schema's `STRICT` tables need 3.37 or newer). `make serve` runs it on the Mac against `haddolib-copy.db`; `/docs` lists the endpoints and lets you try them.
 
-`PUT /api/database` is the receiving end of a push (section 6.2): the request body is the database file itself. `push_core.replace_database` writes it to `haddolib.db.new` next to the database, checks it (the first bytes of a SQLite file, SQLite's quick check, a `book` table) and only then renames it to `haddolib.db`, so a request sees either the old database or the new one, never a mix. The answer is `{"books": N}`; anything that is not a haddolib database is refused with 400, and the old database stays as it was. While the tag log has entries not yet pulled, a push is refused with 409 ("N tag change(s) not yet pulled: run make sync in the VM terminal."): the pushed database lacks those changes. The check runs under the write lock, so no tag write can slip in between the check and the replacement.
+`PUT /api/database` is the receiving end of a push (section 6.2): the request body is the database file itself. `push_core.replace_database` writes it to `haddolib.db.new` next to the database, checks it (the first bytes of a SQLite file, SQLite's quick check, a `book` table) and only then renames it to `haddolib.db`, so a request sees either the old database or the new one, never a mix. The answer is `{"books": N}`; anything that is not a haddolib database is refused with 400, and the old database stays as it was. While `tag_log.db` has entries not yet pulled, a push is refused with 409 ("N tag change(s) not yet pulled: run make sync in the VM terminal."): the pushed database lacks those changes. The check runs under the write lock, so no tag write can slip in between the check and the replacement.
 
-`PUT /api/book-tags` sets a book's tags (the app's way of tagging, from haddoapp's book page). The request names the book by its natural key, as the import does: `isbn13`, or for a book without an ISBN its `cover_ref`; never by `book_id`, which a bootstrap renumbers. It also carries `tags_before`, the tags the app showed, and `tags`, the tags the book should have: `{"isbn13": "9780000000002", "tags_before": ["Physik"], "tags": ["Physik", "Mathematik"]}`. The answer is `{"tags": [...]}`, the tags as stored (an existing tag keeps its first spelling). Refused with 404 if no book has the key, 409 if the book's tags are no longer `tags_before` (someone changed them meanwhile; the app should reload), 400 if a tag name contains a comma. `tag_log_core.set_tags_logged` writes the tags and an entry in the tag log in one transaction across both files (SQLite `ATTACH`).
+`PUT /api/book-tags` sets a book's tags (the app's way of tagging, from haddoapp's book page). The request names the book by its natural key, as the import does: `isbn13`, or for a book without an ISBN its `cover_ref`; never by `book_id`, which a bootstrap renumbers. It also carries `tags_before`, the tags the app showed, and `tags`, the tags the book should have: `{"isbn13": "9780000000002", "tags_before": ["Physik"], "tags": ["Physik", "Mathematik"]}`. The answer is `{"tags": [...]}`, the tags as stored (an existing tag keeps its first spelling). Refused with 404 if no book has the key, 409 if the book's tags are no longer `tags_before` (someone changed them meanwhile; the app should reload), 400 if a tag name contains a comma. `tag_log_core.set_tags_logged` writes the tags and an entry in `tag_log.db` in one transaction across both files (SQLite `ATTACH`).
 
-The tag log is `tag_log.db`, a database file of its own next to `haddolib.db`, with one table `tag_log`: `entry_id`, `logged_at` (UTC), `isbn13` or `cover_ref` (the key that found the book), `tags_before`, `tags_after` (comma-separated) and `pulled_at` (empty until a pull has applied the entry). For the pull: `GET /api/tag-log` lists the entries not yet pulled, oldest first, and `POST /api/tag-log/pulled` with `{"up_to": N}` marks the entries up to N as pulled (refused with 400 if N is beyond the last entry, so that no later entry counts as pulled before it exists). The endpoints that write share one lock, so a tag write never lands in a database that a push is replacing.
+`tag_log.db` is a database file of its own next to `haddolib.db`, with one table `tag_log`: `entry_id`, `logged_at` (UTC), `isbn13` or `cover_ref` (the key that found the book), `tags_before`, `tags_after` (comma-separated) and `pulled_at` (empty until a pull has applied the entry). For the pull: `GET /api/tag-log` lists the entries not yet pulled, oldest first, and `POST /api/tag-log/pulled` with `{"up_to": N}` marks the entries up to N as pulled (refused with 400 if N is beyond the last entry, so that no later entry counts as pulled before it exists). The endpoints that write share one lock, so a tag write never lands in a database that a push is replacing.
 
 **Error messages in haddoapp.** The same table is in haddoapp's README ("Error messages"); the two are kept the same. When saving fails, the tag sheet stays open with its ticks, and the message shows in red below its title. When loading the books fails, the message replaces the page, but only while the app has no books yet; otherwise the grid keeps the books it has. The messages are written in haddoapp's `src/saveTags.js` (`STATUS_MESSAGES`) and in `fetchBooks` in its `src/App.jsx`.
 
@@ -315,42 +315,42 @@ After the lookup, in `racks.xlsm`: review the covers, take photos, type in missi
 |---|---|---|
 | Repository | `~/Projects/haddolib` | the same folder, through the Parallels share |
 | Python env | `.venv` | `.venv-win` (adds `pyxll`) |
-| Runs | `make test`, all `scripts/` (ISBNdb, VLM, covers, synopses), haddoapp | `racks.xlsm`, PyXLL, the live database, `make bootstrap` / `backup` / `snapshot` |
+| Runs | `make test`, all `scripts/` (ISBNdb, VLM, covers, synopses), haddoapp | `racks.xlsm`, PyXLL, `haddolib.db` in the VM, `make bootstrap` / `backup` / `snapshot` |
 
 The `Makefile` works on both sides (Git Bash and GNU Make in the VM).
 
-Every way of seeing or working with the books uses one of three databases: the **live database** (in the VM), **haddoapp's database copy** (`data/haddolib-copy.db` in haddoapp's folder on the Mac) and the **NAS database** (`docker/haddolib/db/haddolib.db`):
+Every way of seeing or working with the books uses one of three databases: `haddolib.db` in the VM, `haddolib-copy.db` on the Mac (`data/haddolib-copy.db` in haddoapp's folder) and `haddolib.db` on the NAS (`docker/haddolib/db/haddolib.db`):
 
 | Where | What you open | Goes through | Reads |
 |---|---|---|---|
-| VM | `racks.xlsm` (import, snapshot, tags form) | PyXLL | the live database |
-| Mac | `http://localhost:3000`, or `<Mac address>:3000` on the iPhone | Vite (`make dev` in haddoapp) -> FastAPI (`make serve`) | haddoapp's database copy |
-| Mac | `http://localhost:8000/docs` | FastAPI directly (`make serve`) | haddoapp's database copy |
-| NAS | `<NAS address>:8080`, the home-screen app | nginx (container `haddoapp`) -> FastAPI (container `haddolib-server`) | the NAS database |
-| NAS | `<NAS address>:8081/docs` | FastAPI directly | the NAS database |
+| VM | `racks.xlsm` (import, snapshot, tags form) | PyXLL | `haddolib.db` in the VM |
+| Mac | `http://localhost:3000`, or `<Mac address>:3000` on the iPhone | Vite (`make dev` in haddoapp) -> `server.py` on the Mac (`make serve`) | `haddolib-copy.db` on the Mac |
+| Mac | `http://localhost:8000/docs` | `server.py` on the Mac directly (`make serve`) | `haddolib-copy.db` on the Mac |
+| NAS | `192.168.178.137:8080`, the home-screen app | nginx (container `haddoapp`) -> `server.py` on the NAS (container `haddolib-server`) | `haddolib.db` on the NAS |
+| NAS | `192.168.178.137:8081/docs` | `server.py` on the NAS directly | `haddolib.db` on the NAS |
 
-The NAS database gets the live database with `make push` in the VM (section 6.2). haddoapp's database copy is still made by hand.
+`make push` in the VM replaces `haddolib.db` on the NAS with `haddolib.db` from the VM (section 6.2). `haddolib-copy.db` on the Mac is still made by hand.
 
 ### 6.2 The database
 
-- The live database is `C:\SQLite\haddolib\haddolib.db`, on the VM's own disk (`DEFAULT_DB` in `database.py`). It is never in git.
+- `haddolib.db` in the VM is `C:\SQLite\haddolib\haddolib.db`, on the VM's own disk (`DEFAULT_DB` in `database.py`). It is never in git. Where the code says "live" (e.g. the variable `live` in `tools/pull_db.py`), it means this database.
 - Every connection is opened through `database.connect`: foreign keys on, rollback journal (`DELETE`), rows readable by column name.
 - `make backup` copies it with SQLite's backup API into a timestamped folder under `Y:\Projects\haddolib\bak` and `X:\SQLite-bak\haddolib`.
 - Tests use a fresh in-memory database per test (`empty_db` in `tests/conftest.py`).
-- **The server on the NAS** (section 5.5) runs in the Docker container `haddolib-server`, built from `Dockerfile` and `compose.yaml` in the repo root. In the shared folder `docker` it uses `haddolib/server/` (the files `make deploy-server` copies there; the project folder in Container Manager), `haddolib/db/` (its own copy of the database, `haddolib.db`) and `haddolib/synopses/`. `db` is mounted read-write, because a push writes there; `synopses` is mounted read-only. The server answers on port 8081. `requirements-server.txt` pins its libraries to the versions on the Mac.
-- **haddoapp's nginx container** `haddoapp` (port 8080) belongs to the same project, so it reaches the server by its name. `compose.yaml` gives it read-only mounts: `docker/haddoapp` (the app), `haddolib/covers`, `haddolib/photos` and `haddolib/synopses` inside it, and its config `nginx/default.conf` (from this repo, copied to `server/nginx/` by `make deploy-server`). nginx serves the app's files and passes every request for `/api/` on to `haddolib-server`, so the app reaches the server at `http://<NAS address>:8080/api/...`. The server starts first (`depends_on`), because nginx looks up its name when it starts. Its image `nginx` is downloaded, not built. FastAPI's `/docs` page is not under `/api/` and stays reachable directly on port 8081.
-- **Setting up the server, the first time:** in `docker/haddolib/`, create the folders `server` and `db`; copy the database copy to `db/haddolib.db` (Excel closed, no `-journal` file next to it); `make deploy-server`; in Container Manager, Projekt -> Erstellen, name `haddolib`, path `docker/haddolib/server`, with the existing `compose.yaml`, no Web Station portal. The first build downloads the Python image and the libraries. The server does not start without a database, so this first copy is made by hand; from then on, `make push` replaces it.
-- **Rebuilding the server after a code change.** The code is copied into the image when it is built. "Neustart" restarts the old image, and "Erstellen" builds only if the project has no image. So, in this order:
+- **`server.py` on the NAS** (section 5.5) runs in the Docker container `haddolib-server`, built from `Dockerfile` and `compose.yaml` in the repo root. In the shared folder `docker` it uses `haddolib/server/` (the files `make deploy-server` copies there; the project folder in Container Manager), `haddolib/db/` (`haddolib.db` on the NAS) and `haddolib/synopses/`. `db` is mounted read-write, because a push writes there; `synopses` is mounted read-only. `server.py` on the NAS answers on port 8081. `requirements-server.txt` pins its libraries to the versions on the Mac.
+- **haddoapp's nginx container** `haddoapp` (port 8080) belongs to the same project, so it reaches `server.py` on the NAS by the container's name, `haddolib-server`. `compose.yaml` gives it read-only mounts: `docker/haddoapp` (the app), `haddolib/covers`, `haddolib/photos` and `haddolib/synopses` inside it, and its config `nginx/default.conf` (from this repo, copied to `server/nginx/` by `make deploy-server`). nginx serves the app's files and passes every request for `/api/` on to `haddolib-server`, so the app reaches `server.py` on the NAS at `http://192.168.178.137:8080/api/...`. `haddolib-server` starts first (`depends_on`), because nginx looks up its name when it starts. Its image `nginx` is downloaded, not built. FastAPI's `/docs` page is not under `/api/` and stays reachable directly on port 8081.
+- **Setting up `server.py` on the NAS, the first time:** in `docker/haddolib/`, create the folders `server` and `db`; copy `haddolib.db` from the VM to `db/haddolib.db` (Excel closed, no `-journal` file next to it); `make deploy-server`; in Container Manager, Projekt -> Erstellen, name `haddolib`, path `docker/haddolib/server`, with the existing `compose.yaml`, no Web Station portal. The first build downloads the Python image and the libraries. `server.py` does not start without a database, so this first copy is made by hand; from then on, `make push` replaces it.
+- **Rebuilding `server.py` on the NAS after a code change.** The code is copied into the image when it is built. "Neustart" restarts the old image, and "Erstellen" builds only if the project has no image. So, in this order:
   1. `make deploy-server`
   2. Container Manager: Projekt -> `haddolib` -> Aktion -> **Bereinigen** (removes the project's container and network, keeps the image)
   3. Image -> delete **`haddolib-haddolib-server`** (leave `python` and `nginx` alone)
   4. Projekt -> `haddolib` -> Aktion -> **Erstellen** (builds steps 1 to 8, then starts the container)
-  5. Check: `curl -s -D - -o /dev/null http://<NAS address>:8081/api/books` shows the headers of the new server.
-- **Pushing the live database** (in the VM): `make push` runs `make backup`, copies the live database into memory with SQLite's backup API (Excel may stay open), sends it with `PUT /api/database` to `NAS_URL` and compares the server's book count with its own. `NAS_URL` is `http://192.168.178.137:8081`, the server itself: nginx on port 8080 refuses request bodies over 1 MB, and the database is about 2 MB. The folder `db` is mounted, not built into the image, so a push needs no rebuild; the server reads the new file with the next request.
-- **The tag log** `tag_log.db` (section 5.5) lives in the same folder `db`, created by the first tag write. A push replaces only `haddolib.db`, so the entries survive it and wait there until a pull.
-- **Pulling the tag changes** (in the VM): `make pull` runs `make backup`, fetches the entries not yet pulled (`GET /api/tag-log`) and applies them to the live database one after another, in one transaction (`tag_log_core.apply_entries`): each book is found by its natural key, and its tags must be the entry's "tags before". If one entry does not fit, nothing is applied, and the message names the entry, its book, and the tags expected, found and to be set. Then it tells the server the last entry it applied (`POST /api/tag-log/pulled`) and adds the applied entries to `data/output/pull.log`, one line per entry, below a line with the time of the pull; the shell shows only how many there were. `data/output/` is ignored by git, because the lines name real books. If that last call fails, the message says so: do not pull again, mark the entries on the server's `/docs` page instead.
-- **Syncing, the daily way** (in the VM): after working in Excel, `make sync` runs `make backup` once, then the pull, then the push -- the push only if the pull worked ("Nothing to pull" counts as worked). So the tags set through the server come home first, and then the NAS gets the live database with them.
-- **The VM reaches the server over HTTP,** never through the share: the NAS shares mounted in the Finder disappear from the VM now and then, and their drive letters change. With WireGuard (Njalla) switched on in the VM, its `AllowedIPs` must leave out the home network `192.168.178.0/24`. Njalla's own line, `0.0.0.0/1, 128.0.0.0/1`, sends every address into the tunnel, the NAS included: a `/1` route is more specific than the normal default route `/0`, so it wins. WireGuard cannot exclude a range, only list ranges, so the line in use lists every IPv4 range except the home network (it has to be computed again if the router ever hands out other addresses):
+  5. Check: `curl -sS -D - -o /dev/null http://192.168.178.137:8081/api/books` shows the headers of the answer. The first line is `HTTP/1.1 200 OK`. (`-sS`: no progress bar, but errors are shown; `-D -`: print the headers; `-o /dev/null`: throw the list of books away.)
+- **Pushing `haddolib.db` from the VM** (in the VM): `make push` runs `make backup`, copies `haddolib.db` in the VM into memory with SQLite's backup API (Excel may stay open), sends it with `PUT /api/database` to `NAS_URL` and compares the book count `server.py` on the NAS answers with its own. `NAS_URL` is `http://192.168.178.137:8081`, `server.py` on the NAS itself: nginx on port 8080 refuses request bodies over 1 MB, and the database is about 2 MB. The folder `db` is mounted, not built into the image, so a push needs no rebuild; `server.py` reads the new file with the next request.
+- **`tag_log.db` on the NAS** (section 5.5) lives in the same folder `db`, created by the first tag write. A push replaces only `haddolib.db`, so the entries survive it and wait there until a pull.
+- **Pulling the tag changes** (in the VM): `make pull` runs `make backup`, fetches the entries not yet pulled (`GET /api/tag-log`) and applies them to `haddolib.db` in the VM one after another, in one transaction (`tag_log_core.apply_entries`): each book is found by its natural key, and its tags must be the entry's "tags before". If one entry does not fit, nothing is applied, and the message names the entry, its book, and the tags expected, found and to be set. Then it tells `server.py` on the NAS the last entry it applied (`POST /api/tag-log/pulled`) and adds the applied entries to `data/output/pull.log`, one line per entry, below a line with the time of the pull; the shell shows only how many there were. `data/output/` is ignored by git, because the lines name real books. If that last call fails, the message says so: do not pull again, mark the entries on the `/docs` page of `server.py` on the NAS (`http://192.168.178.137:8081/docs`) instead.
+- **Syncing, the daily way** (in the VM): after working in Excel, `make sync` runs `make backup` once, then the pull, then the push -- the push only if the pull worked ("Nothing to pull" counts as worked). So the tags set through `server.py` on the NAS come home first, and then `haddolib.db` from the VM, with them, replaces `haddolib.db` on the NAS.
+- **The VM reaches `server.py` on the NAS over HTTP,** never through the share: the NAS shares mounted in the Finder disappear from the VM now and then, and their drive letters change. With WireGuard (Njalla) switched on in the VM, its `AllowedIPs` must leave out the home network `192.168.178.0/24`. Njalla's own line, `0.0.0.0/1, 128.0.0.0/1`, sends every address into the tunnel, the NAS included: a `/1` route is more specific than the normal default route `/0`, so it wins. WireGuard cannot exclude a range, only list ranges, so the line in use lists every IPv4 range except the home network (it has to be computed again if the router ever hands out other addresses):
 
   ```
   AllowedIPs = 0.0.0.0/1, 128.0.0.0/2, 192.0.0.0/9, 192.128.0.0/11, 192.160.0.0/13, 192.168.0.0/17, 192.168.128.0/19, 192.168.160.0/20, 192.168.176.0/23, 192.168.179.0/24, 192.168.180.0/22, 192.168.184.0/21, 192.168.192.0/18, 192.169.0.0/16, 192.170.0.0/15, 192.172.0.0/14, 192.176.0.0/12, 192.192.0.0/10, 193.0.0.0/8, 194.0.0.0/7, 196.0.0.0/6, 200.0.0.0/5, 208.0.0.0/4, 224.0.0.0/3, ::/1, 8000::/1
@@ -362,18 +362,18 @@ The NAS database gets the live database with `make push` in the VM (section 6.2)
 
 - **`make test`** -- the whole test suite (on the Mac; also runs in the VM).
 - **`make snapshot`** -- write the whole library to `data/import/YYYYMMDD_HHMMSS_snapshot.xlsx`.
-- **`make bootstrap`** -- re-create an empty live database from the schema; asks before deleting the existing one, and writes a snapshot of it to `data/import/` first (nothing is deleted if that fails).
-- **`make backup`** -- back up the live database (see above).
+- **`make bootstrap`** -- re-create an empty `haddolib.db` in the VM from the schema; asks before deleting the existing one, and writes a snapshot of it to `data/import/` first (nothing is deleted if that fails).
+- **`make backup`** -- back up `haddolib.db` in the VM (see above).
 - **`make isbndb-lookup` / `isbndb-search` / `isbndb-query`** -- ISBNdb lookups by ISBN, by free-text list, or one query with all editions.
 - **`make photo-analysis`** -- read title and author from cover photos with a local vision model (Ollama).
 - **`make pdf-lst-to-queries` / `isbndb-synopsis`** -- the synopses for `pdf-annotations` (section 5.6).
 - **`make isbndb-synopsis-isbn13`** -- the synopses of the catalogue's books, from the newest snapshot (section 5.7).
 - **`make scan-lookup`** -- scan sheet -> lookup sheet through ISBNdb (section 5.8).
-- **`make serve`** -- the server on the Mac at `http://localhost:8000`, against haddoapp's database copy (section 5.5).
-- **`make deploy-server`** -- copy the server's files to `docker/haddolib/server/` on the NAS (section 6.2); then rebuild the project in Container Manager.
-- **`make push`** -- in the VM: back up the live database, then send it to the server on the NAS (section 6.2).
-- **`make pull`** -- in the VM: back up the live database, then apply the tag changes from the NAS to it (section 6.2).
-- **`make sync`** -- in the VM, the daily way: back up the live database, pull, then push (section 6.2).
+- **`make serve`** -- `server.py` on the Mac at `http://localhost:8000`, against `haddolib-copy.db` (section 5.5).
+- **`make deploy-server`** -- copy the files of `server.py` and nginx to `docker/haddolib/server/` on the NAS (section 6.2); then rebuild the project in Container Manager.
+- **`make push`** -- in the VM: back up `haddolib.db` in the VM, then send it to `server.py` on the NAS (section 6.2).
+- **`make pull`** -- in the VM: back up `haddolib.db` in the VM, then apply the tag changes from `tag_log.db` on the NAS to it (section 6.2).
+- **`make sync`** -- in the VM, the daily way: back up `haddolib.db` in the VM, pull, then push (section 6.2).
 - **`make help`** lists the targets for the terminal it runs in (Mac or VM). A target typed in the other terminal says where it belongs and does nothing: its first prerequisite in the `Makefile` is the guard `vm-only` or `mac-only`.
 
 `scripts/openlibrary_lookup.py` (ISBN lookup through Open Library, the first provider) has no make target.

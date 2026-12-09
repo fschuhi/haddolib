@@ -84,10 +84,10 @@ test-verbose: $(SETUP_STAMP) ## Run tests with verbose output
 
 # --- Tools ---
 
-bootstrap: vm-only $(SETUP_STAMP) ## Initialize/reset the live database (interactive)
+bootstrap: vm-only $(SETUP_STAMP) ## Initialize/reset haddolib.db in the VM (interactive)
 	$(RUN) tools/bootstrap_db.py --url "$(NAS_URL)"
 
-backup: vm-only $(SETUP_STAMP) ## Safely backup the live DB to configured shares
+backup: vm-only $(SETUP_STAMP) ## Safely back up haddolib.db in the VM to configured shares
 	$(RUN) tools/backup_db.py --dest /y/Projects/haddolib/bak --dest /x/SQLite-bak/haddolib
 
 snapshot: vm-only $(SETUP_STAMP) ## Write full catalogue to data/import/YYYYMMDD_HHMMSS_snapshot.xlsx
@@ -123,16 +123,16 @@ scan-lookup: mac-only $(SETUP_STAMP) ## Scan sheet -> lookup sheet via ISBNdb (A
 # Override the folder on the command line, e.g.  make serve APP_DIR=~/Projects/haddoapp
 APP_DIR ?= ../haddoapp
 
-# --- The server ---
-# Runs the server on the Mac at http://localhost:8000 (/docs lists the endpoints),
-# against haddoapp's database copy and data/synopses/.
+# --- server.py on the Mac ---
+# Runs server.py on the Mac at http://localhost:8000 (/docs lists the endpoints),
+# against haddolib-copy.db on the Mac and data/synopses/.
 # Stop it with Ctrl+C.
-serve: mac-only $(SETUP_STAMP) ## Run the server on the Mac at http://localhost:8000 (APP_DIR=...)
-	@test -f "$(APP_DIR)/data/haddolib-copy.db" || { echo "No database copy at $(APP_DIR)/data/haddolib-copy.db - copy it there, or pass APP_DIR=..."; exit 1; }
+serve: mac-only $(SETUP_STAMP) ## Run server.py on the Mac at http://localhost:8000 (APP_DIR=...)
+	@test -f "$(APP_DIR)/data/haddolib-copy.db" || { echo "Not found: $(APP_DIR)/data/haddolib-copy.db - copy haddolib.db from the VM there, or pass APP_DIR=..."; exit 1; }
 	HADDOLIB_DB="$(APP_DIR)/data/haddolib-copy.db" HADDOLIB_SYNOPSES=data/synopses \
 		$(RUN) -m uvicorn --factory haddolib.server:app_from_environment --port 8000
 
-# Copies what the server's Docker image is built from to the NAS (on the Mac,
+# Copies what the Docker image of server.py on the NAS is built from to the NAS (on the Mac,
 # with the shared folder docker open in the Finder): Dockerfile, compose.yaml,
 # requirements-server.txt, src/haddolib/ and nginx/ (haddoapp's nginx config). Container Manager builds the image
 # there. rsync copies only what changed, so running it again is safe; nothing on
@@ -140,9 +140,9 @@ serve: mac-only $(SETUP_STAMP) ## Run the server on the Mac at http://localhost:
 NAS_SERVER ?= /Volumes/docker/haddolib/server
 SERVER_FILES = Dockerfile compose.yaml requirements-server.txt
 
-deploy-server: mac-only ## Copy the server's files to the NAS (NAS_SERVER=...)
+deploy-server: mac-only ## Copy the files of server.py and nginx to the NAS (NAS_SERVER=...)
 	@test -d "$(NAS_SERVER)" || { echo "NAS not connected, or no folder haddolib/server: open docker in the Finder ($(NAS_SERVER) not found)"; exit 1; }
-	@echo "--- Copying the server's files -> $(NAS_SERVER) ---"
+	@echo "--- Copying the files of server.py and nginx -> $(NAS_SERVER) ---"
 	rsync -rt $(SERVER_FILES) "$(NAS_SERVER)/"
 	rsync -rt --exclude __pycache__ --exclude '*.egg-info' src "$(NAS_SERVER)/"
 	rsync -rt nginx "$(NAS_SERVER)/"
@@ -153,28 +153,28 @@ deploy-server: mac-only ## Copy the server's files to the NAS (NAS_SERVER=...)
 	@echo "Copied to $(NAS_SERVER). Rebuild the project in Container Manager."
 
 # --- Push (in the VM) ---
-# Sends the live database to the server on the NAS, which puts it in place of
-# its own database (PUT /api/database). make backup runs first; if it fails,
-# nothing is sent. NAS_URL is the server itself (port 8081), not nginx (8080):
+# Sends haddolib.db in the VM to server.py on the NAS, which puts it in place of
+# haddolib.db on the NAS (PUT /api/database). make backup runs first; if it fails,
+# nothing is sent. NAS_URL is server.py on the NAS itself (port 8081), not nginx (8080):
 # nginx refuses uploads over 1 MB. Override it on the command line, e.g.
 #   make push NAS_URL=http://192.168.178.137:8081
 NAS_URL ?= http://192.168.178.137:8081
 
-push: vm-only $(SETUP_STAMP) backup ## Back up the live DB, then send it to the server on the NAS (NAS_URL=...)
+push: vm-only $(SETUP_STAMP) backup ## Back up haddolib.db in the VM, then send it to server.py on the NAS (NAS_URL=...)
 	$(RUN) tools/push_db.py --url "$(NAS_URL)"
 
 # --- Pull (in the VM) ---
-# Applies the tag changes made through the server (the tag log on the NAS) to
-# the live database, all or none; then tells the server how far it got.
+# Applies the tag changes made through server.py on the NAS (tag_log.db on the NAS)
+# to haddolib.db in the VM, all or none; then tells server.py on the NAS how far it got.
 # make backup runs first; if it fails, nothing is changed. Same NAS_URL as push.
-pull: vm-only $(SETUP_STAMP) backup ## Back up the live DB, then apply the tag changes from the NAS to it (NAS_URL=...)
+pull: vm-only $(SETUP_STAMP) backup ## Back up haddolib.db in the VM, then apply the tag changes from the NAS to it (NAS_URL=...)
 	$(RUN) tools/pull_db.py --url "$(NAS_URL)"
 
 # --- Sync (in the VM) ---
 # The daily way: pull, then push. make backup runs once, first. make stops at
 # the first recipe line that fails, so the push runs only if the pull worked
 # ("Nothing to pull" counts as worked). Same NAS_URL as push and pull.
-sync: vm-only $(SETUP_STAMP) backup ## Back up the live DB, pull the tag changes from the NAS, then push the live DB to it (NAS_URL=...)
+sync: vm-only $(SETUP_STAMP) backup ## Back up haddolib.db in the VM, pull the tag changes from the NAS, then push haddolib.db to it (NAS_URL=...)
 	$(RUN) tools/pull_db.py --url "$(NAS_URL)"
 	$(RUN) tools/push_db.py --url "$(NAS_URL)"
 

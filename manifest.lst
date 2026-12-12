@@ -14,7 +14,12 @@ tmp/project_tree.txt
 README.md
 GOALS.md
 TODO.md
-GLOSSARY.md
+
+### --- Documentation ---
+docs/GLOSSARY.md
+docs/COMMON_TASKS.md
+docs/common-tasks-places.svg
+docs/common-tasks-dev.svg
 
 ### --- Build & Python Configuration ---
 Makefile

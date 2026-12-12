@@ -4,6 +4,8 @@
 
 > ⚠️ **NO PORT FORWARDING -- DANGEROUS.** Neither nginx nor `server.py` on the NAS asks for a password: anyone who reaches port 8080 or 8081 can read the whole catalogue and replace the database (`PUT /api/database`). Never forward these ports in the router. From outside the home network, always connect through a VPN into the home network.
 
+**Which command, on which machine, for which task:** `COMMON_TASKS.md`, the same file in `haddolib` and `haddoapp`.
+
 ## 1 What haddolib is
 
 The "Magazin" is a basement room lined with IKEA Kallax shelving, holding a library Frank and his wife have built up over many years -- ~3,200 books there, plus ~400 elsewhere in the house. Two house moves and a flood scrambled the old order; haddolib is the tooling behind a systematic effort to catalogue everything and slowly restore a browsable one.
@@ -20,7 +22,7 @@ haddolib is **not** a generic library-management system. It is a tool for two pe
 - **Siblings:** haddoapp shows the library on the iPhone, read from `haddolib.db` on the NAS; `pdf-annotations` gets ISBNdb synopses for its PDF library from haddolib's scripts (section 5).
 - **Physical track:** scanning is nearly through the Magazin; rack 15 (cookbooks) and ~400 books elsewhere in the house remain. New books go through a scan sheet and `make scan-lookup` (section 5.8).
 
-The record of what was built and when is in `HISTORY.md`; where the project goes next is in `GOALS.md`; concrete open work is in `TODO.md`. The databases and servers of both projects, each named by its file or program and its place, are in `GLOSSARY.md`; the same file is in haddoapp.
+The record of what was built and when is in `HISTORY.md`; where the project goes next is in `GOALS.md`; concrete open work is in `TODO.md`. The databases and servers of both projects, each named by its file or program and its place, are in `docs/GLOSSARY.md`; the same file is in haddoapp.
 
 ## 3 Architecture
 

@@ -14,10 +14,12 @@ import pytest
 from openpyxl import load_workbook
 
 from haddolib.bridge_core import (
+    DRY_RUN_PREFIX,
     build_rejected_file_rows,
     pack_summary,
     parse_block,
     run_import,
+    run_import_dry_run,
 )
 from haddolib.roster_import import ImportSummary
 
@@ -216,3 +218,82 @@ def test_run_import_all_clean_writes_no_file(empty_db, tmp_path) -> None:
     assert d["declined"] == "0"
     assert d["rejected_rows_file"] == ""                           # nothing to offer
     assert list(tmp_path.glob("*.xlsx")) == []                    # and no file written
+
+
+# ---------------------------------------------------------------------------
+# run_import_dry_run -- the same import on a copy; the database stays as it is
+# ---------------------------------------------------------------------------
+
+DRY_RUN_REJECTED_FILE = "20260615_120000_dry_run_rejected.xlsx"
+DRY_RUN_INSERTED_FILE = "20260615_120000_dry_run_inserted.xlsx"
+
+# A block that exercises every kind of outcome against a database that already
+# holds 9783423058087: a duplicate of it, a duplicate within the block, a bad
+# check digit, and two new books.
+EXISTING = _row(isbn13="9783423058087", title="Already there", source="isbndb")
+DRY_RUN_BLOCK = [
+    tuple(HEADERS),
+    _row(isbn13="9780000000002", title="New one", source="isbndb"),
+    _row(isbn13="9783423058087", title="Dup of existing", source="isbndb"),
+    _row(isbn13="9780000000019", title="New two", source="isbndb"),
+    _row(isbn13="9780000000019", title="Dup within block", source="isbndb"),
+    _row(isbn13="9783423058088", title="Bad cksum", source="isbndb"),
+]
+
+
+def _count_books(conn) -> int:
+    return conn.execute("SELECT COUNT(*) FROM book").fetchone()[0]
+
+
+def test_run_import_dry_run_leaves_the_database_unchanged(empty_db, tmp_path) -> None:
+    run_import(empty_db, [tuple(HEADERS), EXISTING], NOW, str(tmp_path))
+    assert _count_books(empty_db) == 1
+
+    d = _vba_parse(run_import_dry_run(empty_db, DRY_RUN_BLOCK, NOW, str(tmp_path)))
+
+    assert d["inserted"] == "2"                          # inserted into the copy ...
+    assert _count_books(empty_db) == 1                   # ... not into the database
+
+
+def test_run_import_dry_run_counts_are_those_of_a_real_import(empty_db, tmp_path) -> None:
+    run_import(empty_db, [tuple(HEADERS), EXISTING], NOW, str(tmp_path))
+
+    dry = _vba_parse(run_import_dry_run(empty_db, DRY_RUN_BLOCK, NOW, str(tmp_path)))
+    real = _vba_parse(run_import(empty_db, DRY_RUN_BLOCK, NOW, str(tmp_path)))
+
+    for key in ("inserted", "declined", "errors", "total", "duplicate_isbn13",
+                "invalid_isbn13", "duplicate_photo", "no_key", "unknown_columns"):
+        assert dry[key] == real[key], key
+    assert dry["summary_line"] == DRY_RUN_PREFIX + real["summary_line"]
+    assert dry["duplicate_isbn13"] == "2"                # one with the database, one within the block
+
+
+def test_run_import_dry_run_writes_rejected_and_inserted_files(empty_db, tmp_path) -> None:
+    run_import(empty_db, [tuple(HEADERS), EXISTING], NOW, str(tmp_path))
+
+    d = _vba_parse(run_import_dry_run(empty_db, DRY_RUN_BLOCK, NOW, str(tmp_path)))
+
+    assert d["rejected_rows_file"].endswith(DRY_RUN_REJECTED_FILE)
+    assert d["inserted_rows_file"].endswith(DRY_RUN_INSERTED_FILE)
+    assert d["summary_line"].startswith(DRY_RUN_PREFIX)
+
+    rejected = load_workbook(tmp_path / DRY_RUN_REJECTED_FILE).active
+    assert rejected.max_row == 4                         # header + 3 declined rows
+
+    inserted = load_workbook(tmp_path / DRY_RUN_INSERTED_FILE).active
+    header = [c.value for c in inserted[1]]
+    assert header == HEADERS                             # the original columns, nothing in front
+    titles = [dict(zip(header, [c.value for c in row]))["title"] for row in inserted.iter_rows(min_row=2)]
+    assert titles == ["New one", "New two"]              # sheet order
+    isbn_col = header.index("isbn13") + 1
+    assert inserted.cell(row=2, column=isbn_col).data_type == "s"   # ISBN stays text
+
+
+def test_run_import_dry_run_with_nothing_to_insert_writes_no_inserted_file(empty_db, tmp_path) -> None:
+    run_import(empty_db, [tuple(HEADERS), EXISTING], NOW, str(tmp_path))
+
+    d = _vba_parse(run_import_dry_run(empty_db, [tuple(HEADERS), EXISTING], NOW, str(tmp_path)))
+
+    assert d["inserted"] == "0"
+    assert d["inserted_rows_file"] == ""
+    assert not (tmp_path / DRY_RUN_INSERTED_FILE).exists()

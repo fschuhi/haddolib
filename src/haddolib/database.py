@@ -82,6 +82,25 @@ def connect(db_path: str = DEFAULT_DB) -> sqlite3.Connection:
     return conn
 
 
+def copy_into_memory(conn: sqlite3.Connection) -> sqlite3.Connection:
+    """
+    Copy the database behind conn into a new in-memory database and return a
+    connection to the copy.
+
+    The copy is made with SQLite's backup API, so conn is only read. The new
+    connection comes from `connect(":memory:")`, so the connection contract holds
+    for it too: foreign keys on, rows readable by column name (journal mode has
+    no meaning in memory). Whatever is written to the copy is gone when its
+    connection is closed.
+
+    Used by the import dry run (bridge_core.run_import_dry_run): the real import
+    runs on the copy, and haddolib.db in the VM stays as it is.
+    """
+    memory = connect(":memory:")
+    conn.backup(memory)
+    return memory
+
+
 def apply_schema(conn: sqlite3.Connection, sql_path: Path = DEFAULT_SCHEMA) -> sqlite3.Connection:
     """
     Load the haddolib schema DDL onto an existing connection.

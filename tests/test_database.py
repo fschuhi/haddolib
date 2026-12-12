@@ -20,7 +20,7 @@ What each test demonstrates:
 
 import sqlite3
 
-from haddolib.database import DEFAULT_DB, connect
+from haddolib.database import DEFAULT_DB, apply_schema, connect, copy_into_memory
 
 
 # ---------------------------------------------------------------------------
@@ -92,3 +92,34 @@ def test_rows_are_accessible_by_name() -> None:
 def test_default_path_is_native_windows() -> None:
     # We don't open haddolib.db in the VM in tests; we only assert the wiring points at it.
     assert DEFAULT_DB == r"C:\SQLite\haddolib\haddolib.db"
+
+
+# ---------------------------------------------------------------------------
+# copy_into_memory -- the copy for the import dry run
+# ---------------------------------------------------------------------------
+
+def test_copy_into_memory_has_the_data_and_the_contract(tmp_path) -> None:
+    original = connect(str(tmp_path / "library.db"))
+    apply_schema(original)
+    original.execute("INSERT INTO book (isbn13, created_at) VALUES ('9780000000002', '2026-01-01')")
+    original.commit()
+
+    copy = copy_into_memory(original)
+
+    assert copy.execute("SELECT isbn13 FROM book").fetchone()["isbn13"] == "9780000000002"
+    assert copy.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+    original.close()
+    copy.close()
+
+
+def test_writing_to_the_copy_leaves_the_original_unchanged(tmp_path) -> None:
+    original = connect(str(tmp_path / "library.db"))
+    apply_schema(original)
+
+    copy = copy_into_memory(original)
+    copy.execute("INSERT INTO book (isbn13, created_at) VALUES ('9780000000002', '2026-01-01')")
+    copy.commit()
+    copy.close()
+
+    assert original.execute("SELECT COUNT(*) FROM book").fetchone()[0] == 0
+    original.close()

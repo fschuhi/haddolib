@@ -16,12 +16,17 @@ Boundary shape (see BRIDGE_CONTRACT.md):
     into a Scripting.Dictionary. The rejected rows do NOT travel in that string --
     they go to an xlsx file on disk (section 5), whose path is reported back in the
     summary under the `rejected_rows_file` key.
+
+The import dry run (run_import_dry_run) runs the same import on an in-memory
+copy of the database and leaves the database itself unchanged. It writes the
+rejected rows and the rows the import would insert to two files.
 """
 
 import os
 from datetime import datetime
 
 from haddolib.common import write_xlsx
+from haddolib.database import copy_into_memory
 from haddolib.roster_import import ImportSummary, import_roster
 
 # The two leading columns the rejected file carries (section 5):
@@ -33,6 +38,10 @@ from haddolib.roster_import import ImportSummary, import_roster
 # "unknown header".
 REJECTED_REASON_COLUMN = "rejected_reason"
 REJECTED_DETAIL_COLUMN = "rejected_detail"
+
+# The start of the summary line of an import dry run, so the message box cannot be
+# mistaken for the one of a real import.
+DRY_RUN_PREFIX = "DRY RUN -- nothing was written: "
 
 
 def parse_block(data) -> tuple[list, list]:
@@ -95,7 +104,21 @@ def build_rejected_file_rows(headers, rejected_rows) -> tuple[list[dict], list[s
     return out, fieldnames
 
 
-def pack_summary(summary: ImportSummary, rejected_file: str) -> str:
+def build_inserted_file_rows(headers, inserted_rows) -> tuple[list[dict], list[str]]:
+    """Turn the driver's inserted rows (raw values) into dict rows for the
+    inserted-rows file of an import dry run.
+
+    The columns are the original headers, verbatim and in their order, with no
+    leading columns: the file has the shape of an import sheet, so its rows could
+    be imported as they are.
+    """
+    str_headers = [str(h) for h in headers]
+    out = [dict(zip(str_headers, values)) for values in inserted_rows]
+    return out, str_headers
+
+
+def pack_summary(summary: ImportSummary, rejected_file: str,
+                 dry_run: bool = False, inserted_file: str = "") -> str:
     """Pack an ImportSummary into the delimited-string return channel (section 4).
 
     Layout: `key\\tvalue` lines joined by `\\n`. VBA Splits on vbLf into lines,
@@ -106,6 +129,11 @@ def pack_summary(summary: ImportSummary, rejected_file: str) -> str:
     collide -- only `unknown_columns` could realistically carry one, and individual
     error messages never travel here (they ride the rejected file, where the cell
     grid handles them). `rejected_file` is "" when nothing was rejected.
+
+    For an import dry run (dry_run=True), the summary line starts with
+    DRY_RUN_PREFIX, and one more key, `inserted_rows_file`, carries the path of the
+    inserted-rows file ("" when nothing would be inserted). A real import keeps
+    exactly its keys.
     """
     fields = {
         "inserted": summary.inserted,
@@ -118,8 +146,11 @@ def pack_summary(summary: ImportSummary, rejected_file: str) -> str:
         "no_key": summary.no_key,
         "unknown_columns": ", ".join(summary.unknown_headers),
         "rejected_rows_file": rejected_file,
-        "summary_line": summary.summary_line(),
     }
+    if dry_run:
+        fields["inserted_rows_file"] = inserted_file
+    summary_line = summary.summary_line()
+    fields["summary_line"] = DRY_RUN_PREFIX + summary_line if dry_run else summary_line
     lines = []
     for key, value in fields.items():
         safe = str(value).replace("\t", " ").replace("\r", " ").replace("\n", " ")
@@ -165,3 +196,50 @@ def run_import(conn, data, now: datetime, import_dir) -> str:
         rejected_file = path
 
     return pack_summary(summary, rejected_file)
+
+
+def run_import_dry_run(conn, data, now: datetime, import_dir) -> str:
+    """Run one import on an in-memory copy of the database; return the summary.
+
+    The same import as run_import -- parse_block, then import_roster with all its
+    checks, inserts and per-row commits -- but on a copy made by
+    copy_into_memory. The copy is closed at the end, so the database behind conn
+    is only read and stays as it is. Because the rows really are inserted into
+    the copy, the counts, the duplicates within the block and the errors raised
+    by the schema are exactly those a real import of the same block would give
+    at this moment.
+
+    Two files, both only when they have rows, named with the run timestamp:
+      - YYYYMMDD_HHMMSS_dry_run_rejected.xlsx -- like the rejected file of a real
+        import (build_rejected_file_rows);
+      - YYYYMMDD_HHMMSS_dry_run_inserted.xlsx -- the rows the import would insert,
+        with the original columns (build_inserted_file_rows).
+
+    The summary is packed with dry_run=True (see pack_summary). Assumes
+    `import_dir` exists, like run_import.
+    """
+    created_at = now.isoformat()
+    headers, rows = parse_block(data)
+    copy = copy_into_memory(conn)
+    try:
+        summary = import_roster(copy, headers, rows, created_at)
+    finally:
+        copy.close()                  # the copy and everything inserted into it are gone
+
+    stamp = now.strftime('%Y%m%d_%H%M%S')
+
+    rejected_file = ""
+    if summary.rejected_rows:
+        path = os.path.join(import_dir, f"{stamp}_dry_run_rejected.xlsx")
+        rejected_rows, fieldnames = build_rejected_file_rows(headers, summary.rejected_rows)
+        write_xlsx(rejected_rows, path, fieldnames)
+        rejected_file = path
+
+    inserted_file = ""
+    if summary.inserted_rows:
+        path = os.path.join(import_dir, f"{stamp}_dry_run_inserted.xlsx")
+        inserted_rows, fieldnames = build_inserted_file_rows(headers, summary.inserted_rows)
+        write_xlsx(inserted_rows, path, fieldnames)
+        inserted_file = path
+
+    return pack_summary(summary, rejected_file, dry_run=True, inserted_file=inserted_file)

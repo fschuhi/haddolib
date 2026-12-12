@@ -310,7 +310,12 @@ class ImportSummary:
     at the bridgehead that holds them, which zips them against these values (with
     reason + detail prepended) to build the rejected-rows file.
 
-    Invariant: len(rejected_rows) == declined + len(errors).
+    inserted_rows captures the raw values of every row that DID insert, in sheet
+    order, the same way. Only the import dry run writes them to a file (the rows
+    a real import would insert); a real import ignores them.
+
+    Invariants: len(rejected_rows) == declined + len(errors);
+    len(inserted_rows) == inserted.
     """
     inserted: int = 0
     duplicate_isbn13: int = 0
@@ -323,6 +328,7 @@ class ImportSummary:
     errors: list[tuple[int, str]] = field(default_factory=list)   # (1-based data row, message)
     unknown_headers: list[str] = field(default_factory=list)
     rejected_rows: list[tuple[str, str, tuple]] = field(default_factory=list)  # (reason, detail, raw values), sheet order
+    inserted_rows: list[tuple] = field(default_factory=list)                    # raw values, sheet order
 
     @property
     def declined(self) -> int:
@@ -471,5 +477,6 @@ def import_roster(conn, headers, rows, created_at: str) -> ImportSummary:
         else:
             existing_photo_ref.add(new_key[1])
         summary.inserted += 1
+        summary.inserted_rows.append(tuple(values))
 
     return summary

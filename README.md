@@ -51,14 +51,15 @@ flowchart TD
     C4 --> T
     V --> X
     V -- "snapshot (xlsx)" --> X
-    DB -- "make push, to haddolib.db on the NAS" --> APP["haddoapp (iPhone)"]
+    DB -- "make sync (push), to haddolib.db on the NAS" --> APP["haddoapp (iPhone)"]
+    APP -- "tags, back with make sync (pull)" --> DB
 ```
 
 ### 3.1 Physical model
 
 Books live in IKEA Kallax units ("racks"), each subdivided into boxes numbered top-to-bottom, left-to-right when facing the rack. Configurations in use: 4x4, 5x5, 3x4, 2x4, 2x5 and 2x2 boxes; about 15 racks and 256 boxes. Racks 1-8 stand freestanding and load from **both sides** -- front and back are separate racks with their own box numbering; the rest stand against walls, front only.
 
-A book's address is stored on its row as `room` / `space_label` / `bin_label` / `position`. "Space" and "bin" are the general terms; in the Magazin a space is a rack and a bin is a box, stored as labels like `rack 03` and `box 07`. haddoapp shows them as "Regal" and "Fach". The labels are zero-padded, so a plain text sort is the shelf order; they were generated in Excel when the first import was built from the scanning protocols. `position` is a `REAL`, so a book can be slotted in at 1.5 between 1 and 2.
+A book's address is stored on its row as `room` / `space_label` / `bin_label` / `position`. "Space" and "bin" are the general terms; in the Magazin a space is a rack and a bin is a box, stored as labels like `rack 03` and `box 07`. In the grid, haddoapp shows only the numbers, e.g. `01 / 03 (7)`; the book page shows the labels as stored. The labels are zero-padded, so a plain text sort is the shelf order; they were generated in Excel when the first import was built from the scanning protocols. `position` is a `REAL`, so a book can be slotted in at 1.5 between 1 and 2.
 
 The upstream scanning pipeline: the barcode scanner types ISBNs into Notepad++. A book without a barcode gets its ISBN typed in from inside the book, a short note to recognise it, or an empty line. The lines are copied into a scan sheet together with the location, and `make scan-lookup` turns it into a lookup sheet for `racks.xlsm` (section 5.8); covers are downloaded into `data/covers/` (`scripts/cover_download.py`). The earlier pipeline is still in the repo: the NETUM scanner's `.txt` files with control barcodes for `||BOX||` (next box), `||PH||` (photo taken, no usable barcode), `||DEL||` and `||END||` (`tools/control_sheet.py` prints the control sheet), the ISBNdb scripts `scripts/isbndb_*.py`, and a local vision model that reads title and author from a cover photo (`scripts/photo_analysis.py`).
 
@@ -220,6 +221,8 @@ An invented example:
   "position": 2.0,
   "tags": ["Mathematik", "Physik"],
   "cover_file": "covers/1234567890.jpg",
+  "cover_ref": "https://images.isbndb.com/covers/1234567890.jpg",
+  "synopsis_file": "synopses/9780000000002.txt",
   "book_note": "annotated",
   "book_status": "ready",
   "revision_source": "isbndb",
@@ -371,6 +374,7 @@ Every way of seeing or working with the books uses one of three databases: `hadd
 - **`make scan-lookup`** -- scan sheet -> lookup sheet through ISBNdb (section 5.8).
 - **`make serve`** -- `server.py` on the Mac at `http://localhost:8000`, against `haddolib-copy.db` (section 5.5).
 - **`make deploy-server`** -- copy the files of `server.py` and nginx to `docker/haddolib/server/` on the NAS (section 6.2); then rebuild the project in Container Manager.
+- **`make copy-media`** -- on the Mac: copy new or changed covers, photos and synopses to `docker/haddolib/` on the NAS; the shell shows how many per folder, `data/output/copy-media.log` their names.
 - **`make push`** -- in the VM: back up `haddolib.db` in the VM, then send it to `server.py` on the NAS (section 6.2).
 - **`make pull`** -- in the VM: back up `haddolib.db` in the VM, then apply the tag changes from `tag_log.db` on the NAS to it (section 6.2).
 - **`make sync`** -- in the VM, the daily way: back up `haddolib.db` in the VM, pull, then push (section 6.2).

@@ -138,7 +138,11 @@ Sub Button_HaddoSweepHandles()
 End Sub
 
 Sub Button_Import()
-   DbImport
+   ImportDb
+End Sub
+
+Sub Button_ImportDryRun()
+   ImportDbDryRun
 End Sub
 
 

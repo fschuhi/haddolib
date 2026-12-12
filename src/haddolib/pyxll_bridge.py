@@ -49,7 +49,7 @@ from pathlib import Path
 import requests
 from pyxll import xl_func, xl_macro
 
-from haddolib.bridge_core import run_import
+from haddolib.bridge_core import run_import, run_import_dry_run
 from haddolib.catalog import HandleCatalog
 from haddolib.database import NAS_URL, connect
 from haddolib.query_core import (
@@ -104,6 +104,23 @@ def haddo_import(data):
         return run_import(conn, data, now, str(_IMPORT_DIR))
     finally:
         conn.close()                  # closed even if run_import raises
+
+
+@xl_macro("var[][] data")
+def haddo_import_dry_run(data):
+    """Import dry run, called from VBA via Application.Run("haddo_import_dry_run", rng.Value2).
+
+    The same thin shell as haddo_import, around run_import_dry_run: the import
+    runs on an in-memory copy of haddolib.db in the VM, which is only read. Writes
+    the dry-run rejected and inserted files to data/import/ and returns the
+    delimited summary string, with the extra key inserted_rows_file.
+    """
+    now = datetime.now()
+    conn = connect()                  # DEFAULT_DB is haddolib.db in the VM; only read
+    try:
+        return run_import_dry_run(conn, data, now, str(_IMPORT_DIR))
+    finally:
+        conn.close()                  # closed even if run_import_dry_run raises
 
 
 # ---------------------------------------------------------------------------

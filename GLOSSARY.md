@@ -20,6 +20,17 @@ In prose, a database or a server is named as in the column "In prose": the file 
 
 A database snapshot is not a bibliographic snapshot: a bibliographic snapshot is one row of the table `book_revision`, the complete bibliographic data of one book at one moment.
 
+## Media folders
+
+| In prose                                     | Full path                      | What it is                                                                             |
+| -------------------------------------------- | ------------------------------ | -------------------------------------------------------------------------------------- |
+| media                                        | --                             | covers, photos and synopses together                                                   |
+| `covers/` on the Mac                         | `haddolib/data/covers/`        | covers downloaded from ISBNdb; the VM sees the same folder through the Parallels share |
+| `photos/` on the Mac                         | `haddolib/data/photos/`        | own photos of covers, and images from other providers                                  |
+| `synopses/` on the Mac                       | `haddolib/data/synopses/`      | one `<isbn13>.txt` per book                                                            |
+| `covers/`, `photos/`, `synopses/` on the NAS | `docker/haddolib/covers/` etc. | copies made by `make copy-media`; read-only in the containers                          |
+| `public/covers/` etc. in haddoapp            | `haddoapp/public/covers/` etc. | links to the folders on the Mac, for `make dev`                                        |
+
 ## Servers
 
 | In prose               | Where                         | Port | What it does                                                                     |

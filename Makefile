@@ -43,7 +43,7 @@ SETUP_STAMP   = $(VENV_DIR)/.setup_stamp
 .PHONY: vm-only mac-only
 .PHONY: showtree gentree filesdump filesdump-detailed
 .PHONY: bootstrap backup snapshot isbndb-lookup isbndb-search isbndb-query photo-analysis pdf-lst-to-queries isbndb-synopsis isbndb-synopsis-isbn13 scan-lookup
-.PHONY: serve deploy-server push pull sync
+.PHONY: serve deploy-server copy-media push pull sync
 
 all: setup
 
@@ -151,6 +151,44 @@ deploy-server: mac-only ## Copy the files of server.py and nginx to the NAS (NAS
 		cmp -s "$$file" "$(NAS_SERVER)/$$file" || { echo "Not arrived: $$file - run make deploy-server again"; exit 1; }; \
 	done
 	@echo "Copied to $(NAS_SERVER). Rebuild the project in Container Manager."
+
+# --- Media to the NAS (on the Mac) ---
+# Copies the media -- data/covers/, data/photos/ and data/synopses/ -- to the
+# haddolib folder on the NAS (with the shared folder docker open in the Finder),
+# where nginx and server.py on the NAS read them. rsync copies only what is new or
+# changed: a file whose size and modification time match the one on the NAS is
+# skipped. Nothing on the NAS is deleted. During big copies, no Finder window may
+# be open on a destination folder.
+# Comparing takes time even when nothing is copied: through the mounted share,
+# rsync asks the NAS about every file separately.
+# The shell shows how many files were copied per folder; their names go to the end
+# of COPY_MEDIA_LOG, below a line with the time of the run (like pull.log).
+# For new books: run it before make sync in the VM.
+NAS_HADDOLIB ?= /Volumes/docker/haddolib
+COPY_MEDIA_LOG = data/output/copy-media.log
+
+copy-media: mac-only ## Copy covers, photos and synopses to the NAS (NAS_HADDOLIB=...)
+	@test -d "$(NAS_HADDOLIB)" || { echo "NAS not connected, or no folder haddolib: open docker in the Finder ($(NAS_HADDOLIB) not found)"; exit 1; }
+	@mkdir -p "$$(dirname "$(COPY_MEDIA_LOG)")"
+	@echo "Copy $$(date '+%Y-%m-%dT%H:%M:%S%z'):" >> "$(COPY_MEDIA_LOG)"
+	@copied_list=$$(mktemp); \
+	for folder in covers photos synopses; do \
+		test -d "data/$$folder" || { echo "Not found: data/$$folder"; rm -f "$$copied_list"; exit 1; }; \
+		echo "--- $$folder: comparing $$(find "data/$$folder" -type f | wc -l | tr -d ' ') files with the NAS (this can take a minute) ---"; \
+		rsync -rt --out-format='%n' "data/$$folder/" "$(NAS_HADDOLIB)/$$folder/" > "$$copied_list"; \
+		status=$$?; \
+		copied=$$(grep -v '/$$' "$$copied_list" | grep -c .); \
+		echo "  $$folder, $$copied copied:" >> "$(COPY_MEDIA_LOG)"; \
+		grep -v '/$$' "$$copied_list" | sed 's/^/    /' >> "$(COPY_MEDIA_LOG)"; \
+		if [ $$status -ne 0 ]; then \
+			echo "  $$folder: rsync failed" >> "$(COPY_MEDIA_LOG)"; \
+			echo "rsync failed for $$folder after $$copied file(s) - run make copy-media again"; \
+			rm -f "$$copied_list"; exit 1; \
+		fi; \
+		echo "$$folder: $$copied copied"; \
+	done; \
+	rm -f "$$copied_list"
+	@echo "Copied media to $(NAS_HADDOLIB). File names: $(COPY_MEDIA_LOG)"
 
 # --- Push (in the VM) ---
 # Sends haddolib.db in the VM to server.py on the NAS, which puts it in place of

@@ -92,8 +92,8 @@ Data reaches the database only through PyXLL crossings.
 
 - `roster.py` maps one sheet row into book / revision / cover / tag parts (`FIELD_MAP`).
 - `roster_import.py` writes a row and drives the batch: duplicates are found by `isbn13`, or, for a book without an ISBN, by its photo `cover_ref` among photo books; each row commits on its own, and a row that fails is recorded without stopping the run; an `ImportSummary` counts every outcome.
-- `bridge_core.py` parses the block, writes the rejected file and packs the summary string.
-- `pyxll_bridge.py` is the thin `@xl_macro` shell (`haddo_import`); VBA owns the button and the message box.
+- `bridge_core.py` parses the block, writes the rejected file and packs the summary string. `run_import_dry_run` runs the same import on an in-memory copy of the database (`database.copy_into_memory`), so `haddolib.db` in the VM stays as it is, and writes the rows the import would insert to a second file (section 5.3).
+- `pyxll_bridge.py` is the thin `@xl_macro` shell (`haddo_import`, and `haddo_import_dry_run` for the "import dry run" button); VBA owns the buttons and the message box.
 
 A row is rejected with one of these reason codes: `non_numeric_value` (text in a numeric column, checked before mapping), `invalid_isbn13` (wrong check digit), `duplicate_isbn13`, `duplicate_photo`, `no_key` (neither ISBN nor photo), `status_blank` and `incomplete_location` (a bin without a space, or a space without a room). Each check is a small function; adding one means appending a function and a test.
 
@@ -107,26 +107,28 @@ All real logic -- `roster`, `roster_import`, `bridge_core`, `query_core`, `tag_c
 
 ## 4 The +/- cycle
 
-Corrections to the library are made in Excel, and the database is rebuilt from them. One cycle, here for books whose `cover_status` is `missing`:
+Corrections to the library are made in Excel, and the database is rebuilt from them. While it is rebuilt, the phones are closed: `haddolib.db` on the NAS is empty, so they show 0 books and cannot set tags, and nothing set on a phone can get lost or clash with the sheets. One cycle, here for books whose `cover_status` is `missing` (step by step, with what each command shows: `docs/COMMON_TASKS.md`, task 2):
 
-1. `make snapshot` (in the VM) writes the whole library to `data/import/YYYYMMDD_HHMMSS_snapshot.xlsx`.
-2. Copy the snapshot into a new sheet of `racks.xlsm`.
-3. Filter `cover_status <> missing` and copy those rows to a "- missing" sheet: the part that stays as it is.
-4. Filter `cover_status = missing` and copy those rows to a "+ missing" sheet: the part to work on.
-5. Work on the "+" rows -- here: take a photo, enter its file name in `cover_ref`, set `cover_source` to `own_photo` and `cover_status` to `missing_fixed`.
-6. `make bootstrap` (in the VM) re-creates an empty database. It asks before deleting the existing one. Before that, it asks `server.py` on the NAS whether tag changes are waiting to be pulled, and refuses if so (see below).
-7. Press "import" on the "-" sheet, then on the "+" sheet.
-8. `make snapshot` again -- the start of the next cycle.
+1. `make sync` (in the VM) brings the last phone tags into `haddolib.db` in the VM.
+2. `make bootstrap` (in the VM) writes the whole library to `data/import/YYYYMMDD_HHMMSS_snapshot.xlsx`, then re-creates an empty database. It asks before deleting the existing one. Before that, it asks `server.py` on the NAS whether tag changes are waiting to be pulled, and refuses if so (see below).
+3. `make push` (in the VM) sends the empty database to `server.py` on the NAS: the phones show 0 books, and a tag saved on a phone is refused.
+4. Copy the snapshot into a new sheet of `racks.xlsm`.
+5. Filter `cover_status <> missing` and copy those rows to a "- missing" sheet: the part that stays as it is.
+6. Filter `cover_status = missing` and copy those rows to a "+ missing" sheet: the part to work on.
+7. Work on the "+" rows -- here: take a photo, enter its file name in `cover_ref`, set `cover_source` to `own_photo` and `cover_status` to `missing_fixed`.
+8. On the "-" sheet, then on the "+" sheet: press "import dry run", fix what it finds, then press "import".
+9. `make copy-media` (on the Mac) copies the new photos to the NAS.
+10. `make sync` (in the VM) sends the rebuilt database to the NAS; the phones show the books again.
 
-**When `make bootstrap` refuses** because tag changes on the NAS are not yet pulled (set through `server.py` on the NAS, e.g. on the phone, after the snapshot of step 1): the sheets do not have these tags, so the rebuilt database would lose them. The way on: (1) `make pull`, which lists the books whose tags it changed; (2) `make snapshot`, a new snapshot, on a second sheet; (3) carry the pulled tags over to the sheet you work on; (4) `make bootstrap`; (5) import; (6) `make push`, which sends `haddolib.db` in the VM to `server.py` on the NAS. It also refuses when `server.py` on the NAS cannot be reached.
+**When `make bootstrap` refuses** because tag changes on the NAS are not yet pulled (a phone set a tag between steps 1 and 2): run steps 1 and 2 again. Nothing is lost, because the sheets are made only from the snapshot of step 2. It also refuses when `server.py` on the NAS cannot be reached.
 
-Each import sheet is a copy of an earlier one, so it already has its "import" button and a defined name for the import block:
+Each import sheet is a copy of an earlier one, so it already has its buttons and a defined name for the import block:
 
 ```
 =BEREICH.VERSCHIEBEN('import 3 (+missing)'!$A$1;0;0;ANZAHL2('import 3 (+missing)'!$B$1:$B$5000);ANZAHL2('import 3 (+missing)'!$A$1:$AT$1))
 ```
 
-The rows are counted in column B, which is `room` in a snapshot: a row with an empty `room` shortens the block, and the rows at the end are left out. `Import.bas` hands the named block to `haddo_import`.
+The rows are counted in column B, which is `room` in a snapshot: a row with an empty `room` shortens the block, and the rows at the end are left out. `Import.bas` hands the named block to `haddo_import`, or to `haddo_import_dry_run` for the dry run.
 
 Opening a snapshot needs no type settings: it is an xlsx with typed cells, so ISBNs stay text (leading zeros included) and numbers like `height_cm` stay numbers.
 
@@ -144,7 +146,7 @@ These are the boundaries the code relies on.
 
 - VBA orchestrates and owns the UI; Python is stateless and never touches Excel's object model. Data flows VBA -> Python -> VBA.
 - The import receives a named range as a 2D structure of raw cell values. `common.as_text` / `as_int` / `as_real` do all the typing; a blank cell becomes `None`, which becomes NULL.
-- The import returns one string: `key<TAB>value` lines, which VBA splits into a dictionary. Bulk results (rejected rows) go to a file on disk, whose path is in that string (`rejected_rows_file`).
+- The import returns one string: `key<TAB>value` lines, which VBA splits into a dictionary. Bulk results (rejected rows) go to a file on disk, whose path is in that string (`rejected_rows_file`). The dry run adds one key, `inserted_rows_file`, and its summary line starts with "DRY RUN -- nothing was written:".
 - `racks.xlsm` is the source of truth for the VBA code. `bas/` holds exported copies, kept for reading; they are never edited or imported back.
 
 ### 5.2 The import vocabulary
@@ -158,6 +160,7 @@ These are the boundaries the code relies on.
 - `data/import/YYYYMMDD_HHMMSS_rejected.xlsx`, one per import run, with typed cells.
 - Columns: `rejected_reason` (the reason code, or the error message), `rejected_detail` (the offending cell, for field-level checks), then the original row unchanged.
 - It can be fixed and imported again: the import strips a leading `rejected_reason` and `rejected_detail` column.
+- An import dry run writes `YYYYMMDD_HHMMSS_dry_run_rejected.xlsx`, the same kind of file, and `YYYYMMDD_HHMMSS_dry_run_inserted.xlsx`: the rows the import would insert, with the original columns only, so it has the shape of an import sheet.
 - `data/import/` is git-ignored and must exist; the code does not create it.
 
 ### 5.4 Handles

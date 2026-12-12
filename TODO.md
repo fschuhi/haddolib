@@ -23,11 +23,8 @@
 
 ## Database on the NAS -- tags from the iPhones (before Christmas)
 
-- ~~**`make export-books` removed.**~~ -- done 2026-12-09: `scripts/export_books.py`, its test and the target are gone; `server.py` is the only way to the books. `nginx/default.conf` no longer names `.json`; `make deploy-server` and a restart of the container `haddoapp` brought that to the NAS.
-- ~~**`pull.log`.**~~ -- done 2026-12-09: `make pull` writes the applied entries to `data/output/pull.log` (`tag_log_core.append_pull_log`) and shows only how many there were.
-- ~~**Names as in `GLOSSARY.md`.**~~ -- done 2026-12-09: README, `GOALS.md`, `TODO.md`, the `Makefile`, comments, docstrings and messages. The `<NAS address>` placeholders are now `192.168.178.137`. Code names with "live" stay; a comment at `DEFAULT_DB` in `database.py` says what they mean.
-- ~~**"live" in the VBA of `racks.xlsm`.**~~done 2026-12-09: `clHaddoBookshelf` (the comment before the handle is refreshed) says "the live database", `Import.bas` says "first live run". Change them in the VBA editor, then export them to `bas/`.
 - **Rebuild in one step.** Today a code change needs four clicks in Container Manager (README section 6.2). Options: `pull_policy: build` in `compose.yaml`, or SSH on the NAS (off today) for a `make` target. _Needs investigation_
+- **`make dev` against `server.py` on the NAS.** Vite could pass `/api/` to `server.py` on the NAS instead of `make serve` on the Mac (one line in `vite.config.js`). No `make serve`, no copy of `haddolib.db` by hand, no `tag_log.db` on the Mac -- but a tag set during development would be a real tag on the NAS.
 - **`make copy-media` faster.** Through the mounted share, rsync asks the NAS about every file separately, so comparing takes up to a minute even when nothing is copied. rsync running on the NAS itself (SSH, or Synology's rsync service) would compare there and take seconds. Related to "Rebuild in one step". _Needs investigation_
 - **Changing `isbn13` or `cover_ref` in Excel.** Both are the natural key: the import finds duplicates by them, and `server.py` on the NAS and the pull find books by them. If a key is changed in Excel while `tag_log.db` on the NAS still holds an entry under the old key, the next pull stops with "0 books with ...". The synopsis files (named by `isbn13`) and the photos (`cover_ref` is the file name) hang on the same keys. Work out the safe order of steps. _Needs investigation_
 - **`NAS_URL` in two places.** The `Makefile` has it for push, pull, sync and bootstrap; `database.py` has it for Excel's tag dialog. Let the tools use `database.NAS_URL` by default and drop it from the `Makefile`.
@@ -73,7 +70,7 @@
 
 ## Pending -- import checks
 
-- **Test import.** A second button next to `Import.RunImport`: runs `haddo_import`'s checks on the sheet and writes the `rejected` file to `data/output/`, without changing `haddolib.db` in the VM. So the next batch of scanned books (about 500 by mid-December) can be tested while Excel and haddoapp keep working as before, and then imported in one go. Can be realized with import, then derive statistics, then rollback?
+- ~~**Test import.**~~ -- done 2026-12-12: the "import dry run" button runs the real import on an in-memory copy of `haddolib.db` in the VM (`bridge_core.run_import_dry_run`) and writes `<time>_dry_run_rejected.xlsx` and `<time>_dry_run_inserted.xlsx` to `data/import/`; `haddolib.db` in the VM is only read. On its first block it found an ISBN error and two books shelved twice.
 - **Duplicate location -- high priority.** Reject a row whose `room` / `space_label` / `bin_label` / `position` is already taken, by a book in the database or by an earlier row of the same import block. Nothing checks this today, and the schema has no unique constraint on the location. The current data has many doubtful `position` values, so first count the duplicates in the database.
 - **Remaining validators** (low priority): `invalid_isbn10`, and `isbn_pair_mismatch` (`isbn10_to_isbn13(isbn10) != isbn13`).
 - **Import block counted by column B.** The defined name of each import sheet counts its rows in column B (`room`). A row with an empty `room` shortens the block, and the last rows are silently left out. _Needs investigation_ (Excel side): count by a column that is never empty, or check the count against the sheet.
@@ -115,6 +112,8 @@
 
 ## Open questions
 
+- **One database that the VM and the Mac both reach.** Today `haddolib.db` lives on the VM's own disk, which the Mac cannot see, so `make serve` needs `haddolib-copy.db`, copied by hand. A database both reach over the network would make the copy unnecessary. Belongs to "Mac first" and "Who is the master" in `GOALS.md`.
+- **Drawings without Mermaid.** Mermaid places the boxes itself, so its architecture drawings cross arrows and change from one version to the next. Research alternatives. Meanwhile, hand-placed SVG works: `docs/common-tasks-places.svg`, `docs/common-tasks-dev.svg`.
 - **`book_status` vocabulary:** open `TEXT` (e.g. `needs_data / needs_cover / ready`); a `CHECK` could follow once it settles through use.
 - **`cover_status` vocabulary:** open `TEXT` (`beautiful / from_thalia / wrong / missing / missing_fixed / ...`); `'unreviewed'` when nothing is supplied.
 - **`cover_ref` paths:** relative or absolute file paths, and how a URL maps to a downloaded file -- today the rule lives in `cover_download.py` and in `app_books.py` (README section 5.5).

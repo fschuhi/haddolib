@@ -19,7 +19,7 @@ The numbered arrows:
 1. `make scan-lookup` [Mac, haddolib]: asks ISBNdb and writes the lookup sheet.
 2. `make scan-lookup` [Mac, haddolib] writes the synopses; `cover_download.py` [Mac, haddolib] downloads the covers.
 3. By hand [VM, Excel]: the rows of the lookup sheet into an import sheet of `racks.xlsm`.
-4. The "import" button [VM, Excel]; also the tag dialog.
+4. The "import" button [VM, Excel]; also the tag dialog. ("import dry run" writes nothing to `haddolib.db`, only two files to `data/import/`.)
 5. `make snapshot` [VM, haddolib]; `make bootstrap` [VM, haddolib] also writes a snapshot, then empties the database.
 6. By hand [VM, Excel]: a snapshot into a sheet of `racks.xlsm`.
 7. `make sync` [VM, haddolib], its push part (`make push` does only this).
@@ -35,12 +35,13 @@ New books on top of the books already in `haddolib.db` in the VM. No `make boots
 
 1. [Mac, haddolib] `make scan-lookup ARGS="-i data/input/<name>.xlsx"` -- writes `data/output/<name>_lookup.xlsx` and `data/output/<name>_cover_urls.txt`, and the synopses into `data/synopses/` (existing files are kept).
 2. [Mac, haddolib] `.venv/bin/python scripts/cover_download.py -i data/output/<name>_cover_urls.txt -o data/covers/` -- downloads the covers; a cover downloaded before is skipped.
-3. [VM, Excel] Copy an earlier import sheet (it brings its "import" button and its defined name), and paste the rows of the lookup sheet into it. Every row needs a `room`: the import block is counted in column B, and a row without a `room` cuts the block short.
-4. [VM, Excel] Press "import". The message shows how many books were inserted and declined. If rows were declined, it names `data/import/<time>_rejected.xlsx`: fix the rows there, paste them into an import sheet and press "import" again. The two leading columns `rejected_reason` and `rejected_detail` may come along; the import drops them.
-5. [VM, Excel] Press "display books" on each bookshelf sheet, so it shows the new books.
-6. [Mac, haddolib] With `docker` open in the Finder: `make copy-media` -- for each folder a line `covers: 12 copied` etc. Comparing takes up to a minute per folder, even when nothing is copied.
-7. [VM, haddolib] `make sync` -- ends with `[INFO] Pushed <n> book(s).`
-8. On the iPhones: bring haddoapp to the front. It loads the books again by itself.
+3. [VM, Excel] Copy an earlier import sheet (it brings its buttons and its defined name), and paste the rows of the lookup sheet into it. Every row needs a `room`: the import block is counted in column B, and a row without a `room` cuts the block short.
+4. [VM, Excel] Press "import dry run". The message starts with "DRY RUN -- nothing was written:" and shows what the import would do. The rows it would decline are in `data/import/<time>_dry_run_rejected.xlsx`, the rows it would insert in `data/import/<time>_dry_run_inserted.xlsx`. Fix the sheet and press "import dry run" again, until the result is what you want.
+5. [VM, Excel] Press "import". The message shows how many books were inserted and declined. If rows were declined, it names `data/import/<time>_rejected.xlsx`: fix the rows there, paste them into an import sheet and press "import" again. The two leading columns `rejected_reason` and `rejected_detail` may come along; the import drops them.
+6. [VM, Excel] Press "display books" on each bookshelf sheet, so it shows the new books.
+7. [Mac, haddolib] With `docker` open in the Finder: `make copy-media` -- for each folder a line `covers: 12 copied` etc. Comparing takes up to a minute per folder, even when nothing is copied.
+8. [VM, haddolib] `make sync` -- ends with `[INFO] Pushed <n> book(s).`
+9. On the iPhones: bring haddoapp to the front. It loads the books again by itself.
 
 ## 2 Rebuild the database in the VM
 
@@ -50,8 +51,8 @@ Whenever `haddolib.db` in the VM is rebuilt from sheets: a +/- split (two import
 2. [VM, haddolib] `make bootstrap`, answer `y` -- writes `data/import/<time>_snapshot.xlsx`, then empties `haddolib.db` in the VM. If it refuses because tag changes on the NAS are not yet pulled (a phone set a tag in the meantime), do steps 1 and 2 again: nothing is lost, you have not started on the sheets yet.
 3. [VM, haddolib] `make push` -- ends with `[INFO] Pushed 0 book(s).` The phones now show 0 books. A phone that still shows the old list gets "Buch nicht (mehr?) gefunden (404)" when it tries to save tags; nothing is saved.
 4. [VM, Excel] Work on the sheets, starting from the snapshot of step 2.
-5. [VM, Excel] Press "import" on each sheet, in order; declined rows as in task 1, step 4.
-6. [Mac, haddolib] If there are new covers, photos or synopses: `make copy-media`, as in task 1, step 6.
+5. [VM, Excel] On each sheet, in order ("-" before "+"): press "import dry run", then "import", as in task 1, steps 4 and 5. One sheet after the other, because the dry run of a sheet compares with what the sheets before it imported.
+6. [Mac, haddolib] If there are new covers, photos or synopses: `make copy-media`, as in task 1, step 7.
 7. [VM, haddolib] `make sync` -- ends with `[INFO] Pushed <n> book(s).` The phones show the books again the next time haddoapp comes to the front.
 
 ## 3 Bring the phone tags to Excel

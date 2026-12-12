@@ -9,6 +9,11 @@
 
 ---
 
+- **2026-12-12:** "import dry run": the import runs on an in-memory copy of `haddolib.db` in the VM and shows what it would do before anything is written, with the rows it would decline and the rows it would insert in two files. On its first block it found an ISBN error and two books shelved twice.
+- **2026-12-12:** A rebuild closes the phones: `make sync`, `make bootstrap`, then `make push` of the empty database. Until the rebuilt database goes out with `make sync`, the phones show 0 books and cannot set tags, and `make bootstrap` can only refuse in the seconds between the first two commands.
+- **2026-12-12:** `docs/COMMON_TASKS.md`: what to run, on which machine, for five tasks, with two hand-placed drawings of the places and the commands between them.
+- **2026-12-12:** `make copy-media` copies covers, photos and synopses from the Mac to the NAS, shows one count per folder and writes the file names to `data/output/copy-media.log`. The media folders have their names in `GLOSSARY.md`.
+- **2026-12-12:** The review by GPT-6.2-Sol, checked against the code: the README's architecture diagram shows `make sync` both ways, section 3.1 says what the app really shows, the example in 5.5 is complete; the haddoapp README says which Vite address to open on the iPhone.
 - **2026-12-09:** `make export-books` and `scripts/export_books.py` are gone: haddoapp gets its books only from `server.py`, and nginx no longer needs a rule for `.json`.
 - **2026-12-09:** `make sync` says in one line how many tag changes came home. The changes themselves go to `data/output/pull.log`, one line each, and the first ones from the iPhone were there right away.
 - **2026-12-09:** One name for each database and server, everywhere: the README, the `Makefile` and `make help`, comments, docstrings and messages follow `GLOSSARY.md`. Where the code still says "live", a comment says that it means `haddolib.db` in the VM.

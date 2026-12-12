@@ -4,7 +4,7 @@
 
 > ⚠️ **NO PORT FORWARDING -- DANGEROUS.** Neither nginx nor `server.py` on the NAS asks for a password: anyone who reaches port 8080 or 8081 can read the whole catalogue and replace the database (`PUT /api/database`). Never forward these ports in the router. From outside the home network, always connect through a VPN into the home network.
 
-**Which command, on which machine, for which task:** `COMMON_TASKS.md`, the same file in `haddolib` and `haddoapp`.
+**Which command, on which machine, for which task:** `docs/COMMON_TASKS.md`.
 
 ## 1 What haddolib is
 

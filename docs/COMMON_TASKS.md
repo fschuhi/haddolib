@@ -1,6 +1,6 @@
 # Common tasks
 
-The same file is in `haddoapp` and in `haddolib`, with the same content, and so are the two drawings `common-tasks-places.svg` and `common-tasks-dev.svg`. A change in one goes into the other.
+The two drawings `common-tasks-places.svg` and `common-tasks-dev.svg` sit next to this file.
 
 Each step says where you type it:
 
